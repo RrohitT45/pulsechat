@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { MessageSquareText } from 'lucide-react';
 import {
+  deleteMessage,
+  editMessage,
   markMessagesAsRead,
   sendMessage,
   subscribeToMessages,
@@ -166,16 +168,36 @@ export function ChatWindow({
         onBack={onBack}
       />
 
-      <MessageList messages={messages} myUid={myUid} />
+      <MessageList
+        messages={messages}
+        myUid={myUid}
+        onEditMessage={(messageId, newText, isLastMessage) =>
+          editMessage({
+            chatId,
+            messageId,
+            newText,
+            isLastMessage,
+          })
+        }
+        onDeleteMessage={(messageId, storagePath, isLastMessage) =>
+          deleteMessage({
+            chatId,
+            messageId,
+            storagePath,
+            isLastMessage,
+          })
+        }
+      />
 
       <MessageInput
         chatId={chatId}
         myUid={myUid}
-        onSend={async (text) => {
+        onSend={async (text, attachment) => {
           await sendMessage({
             senderId: myUid,
             recipientId: peerUid,
             text,
+            attachment,
           });
         }}
       />

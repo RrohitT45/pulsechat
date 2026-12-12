@@ -7,7 +7,10 @@ import type { ChatMessage, ChatThread, PresenceStatus, UserProfile } from '../ty
 const mockSubscribeToUserChats = vi.fn();
 const mockSubscribeToMessages = vi.fn();
 const mockSendMessage = vi.fn();
+const mockEditMessage = vi.fn();
+const mockDeleteMessage = vi.fn();
 const mockMarkMessagesAsRead = vi.fn();
+const mockUploadChatAttachment = vi.fn();
 const mockSubscribeToUserProfile = vi.fn();
 const mockSearchUsersByName = vi.fn();
 const mockSubscribeToPresence = vi.fn();
@@ -29,7 +32,16 @@ vi.mock('../services/chatService', () => ({
   subscribeToUserChats: (...args: unknown[]) => mockSubscribeToUserChats(...args),
   subscribeToMessages: (...args: unknown[]) => mockSubscribeToMessages(...args),
   sendMessage: (...args: unknown[]) => mockSendMessage(...args),
+  editMessage: (...args: unknown[]) => mockEditMessage(...args),
+  deleteMessage: (...args: unknown[]) => mockDeleteMessage(...args),
   markMessagesAsRead: (...args: unknown[]) => mockMarkMessagesAsRead(...args),
+}));
+
+vi.mock('../services/storageService', () => ({
+  ATTACHMENT_MAX_BYTES: 10 * 1024 * 1024,
+  formatFileSize: (b: number) => `${b} B`,
+  uploadChatAttachment: (...args: unknown[]) =>
+    mockUploadChatAttachment(...args),
 }));
 
 vi.mock('../services/userService', () => ({
@@ -78,8 +90,12 @@ describe('ChatPage', () => {
     vi.clearAllMocks();
     Element.prototype.scrollIntoView = vi.fn();
     mockSendMessage.mockResolvedValue(undefined);
+    mockEditMessage.mockResolvedValue(undefined);
+    mockDeleteMessage.mockResolvedValue(undefined);
     mockMarkMessagesAsRead.mockResolvedValue(undefined);
     mockSetTypingStatus.mockResolvedValue(undefined);
+    URL.createObjectURL = vi.fn(() => 'blob:attachment');
+    URL.revokeObjectURL = vi.fn();
 
     mockSubscribeToUserChats.mockImplementation(
       (_uid: string, cb: (chats: ChatThread[]) => void) => {
@@ -290,8 +306,158 @@ describe('ChatPage', () => {
         senderId: 'u1',
         recipientId: 'u2',
         text: 'Hey Bob😀',
+        attachment: null,
       });
     });
     expect(input).toHaveValue('');
+  });
+
+  it('allows editing and soft-deleting own messages and renders edited/deleted states', async () => {
+    mockSubscribeToMessages.mockImplementation(
+      (_chatId: string, cb: (msgs: ChatMessage[]) => void) => {
+        cb([
+          {
+            id: 'm1',
+            senderId: 'u1',
+            text: 'Original',
+            createdAt: now - 2000,
+            readAt: null,
+            editedAt: now - 1500,
+          },
+          {
+            id: 'm2',
+            senderId: 'u1',
+            text: '',
+            createdAt: now - 1000,
+            readAt: null,
+            deletedAt: now - 500,
+          },
+          {
+            id: 'm3',
+            senderId: 'u2',
+            text: 'Peer msg',
+            createdAt: now,
+            readAt: now,
+          },
+        ]);
+        return () => {};
+      }
+    );
+
+    render(
+      <ThemeProvider>
+        <ChatPage />
+      </ThemeProvider>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /bob/i }));
+
+    expect(screen.getByText('edited')).toBeInTheDocument();
+    expect(screen.getByText('This message was deleted')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /edit message/i }));
+    const editBox = screen.getByLabelText(/edit message text/i);
+    fireEvent.change(editBox, { target: { value: 'Updated text' } });
+    fireEvent.click(screen.getByRole('button', { name: /save edit/i }));
+
+    await waitFor(() => {
+      expect(mockEditMessage).toHaveBeenCalledWith({
+        chatId: 'u1_u2',
+        messageId: 'm1',
+        newText: 'Updated text',
+        isLastMessage: false,
+      });
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /delete message/i }));
+    fireEvent.click(screen.getByRole('button', { name: /confirm delete/i }));
+
+    await waitFor(() => {
+      expect(mockDeleteMessage).toHaveBeenCalledWith({
+        chatId: 'u1_u2',
+        messageId: 'm1',
+        storagePath: null,
+        isLastMessage: false,
+      });
+    });
+  });
+
+  it('uploads and sends image/file attachments and renders image preview and file cards', async () => {
+    const uploaded = {
+      url: 'https://cdn.example.com/photo.png',
+      name: 'photo.png',
+      size: 2048,
+      mimeType: 'image/png',
+      kind: 'image' as const,
+      storagePath: 'chats/u1_u2/u1_123_photo.png',
+    };
+    mockUploadChatAttachment.mockResolvedValueOnce(uploaded);
+
+    mockSubscribeToMessages.mockImplementation(
+      (_chatId: string, cb: (msgs: ChatMessage[]) => void) => {
+        cb([
+          {
+            id: 'm-img',
+            senderId: 'u2',
+            text: 'Look at this',
+            attachment: uploaded,
+            createdAt: now - 1000,
+            readAt: now,
+          },
+          {
+            id: 'm-file',
+            senderId: 'u1',
+            text: '',
+            attachment: {
+              url: 'https://cdn.example.com/spec.pdf',
+              name: 'spec.pdf',
+              size: 4096,
+              mimeType: 'application/pdf',
+              kind: 'file',
+              storagePath: 'chats/u1_u2/u1_999_spec.pdf',
+            },
+            createdAt: now,
+            readAt: null,
+          },
+        ]);
+        return () => {};
+      }
+    );
+
+    render(
+      <ThemeProvider>
+        <ChatPage />
+      </ThemeProvider>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /bob/i }));
+
+    expect(screen.getByRole('img', { name: 'photo.png' })).toHaveAttribute(
+      'src',
+      'https://cdn.example.com/photo.png'
+    );
+    expect(screen.getByText('spec.pdf')).toBeInTheDocument();
+
+    const fileInput = screen.getByLabelText(/attach image or file/i);
+    const imgFile = new File(['abc'], 'new.png', { type: 'image/png' });
+    fireEvent.change(fileInput, { target: { files: [imgFile] } });
+
+    expect(screen.getByText('new.png')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /send message/i }));
+
+    await waitFor(() => {
+      expect(mockUploadChatAttachment).toHaveBeenCalledWith(
+        'u1_u2',
+        'u1',
+        imgFile
+      );
+      expect(mockSendMessage).toHaveBeenCalledWith({
+        senderId: 'u1',
+        recipientId: 'u2',
+        text: '',
+        attachment: uploaded,
+      });
+    });
   });
 });

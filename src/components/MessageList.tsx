@@ -6,9 +6,24 @@ import { MessageBubble } from './MessageBubble';
 interface MessageListProps {
   messages: ChatMessage[];
   myUid: string;
+  onEditMessage?: (
+    messageId: string,
+    newText: string,
+    isLastMessage: boolean
+  ) => Promise<void>;
+  onDeleteMessage?: (
+    messageId: string,
+    storagePath: string | null,
+    isLastMessage: boolean
+  ) => Promise<void>;
 }
 
-export function MessageList({ messages, myUid }: MessageListProps) {
+export function MessageList({
+  messages,
+  myUid,
+  onEditMessage,
+  onDeleteMessage,
+}: MessageListProps) {
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -29,7 +44,7 @@ export function MessageList({ messages, myUid }: MessageListProps) {
 
   return (
     <div className="flex-1 space-y-2.5 overflow-y-auto px-4 py-4">
-      {messages.map((msg) => {
+      {messages.map((msg, idx) => {
         const divider = msg.createdAt
           ? formatDateDivider(msg.createdAt)
           : '';
@@ -47,7 +62,13 @@ export function MessageList({ messages, myUid }: MessageListProps) {
                 </span>
               </div>
             )}
-            <MessageBubble message={msg} isMine={msg.senderId === myUid} />
+            <MessageBubble
+              message={msg}
+              isMine={msg.senderId === myUid}
+              isLastMessage={idx === messages.length - 1}
+              onEdit={onEditMessage}
+              onDelete={onDeleteMessage}
+            />
           </div>
         );
       })}
