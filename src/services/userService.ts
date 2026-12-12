@@ -1,0 +1,104 @@
+import {
+  collection,
+  doc,
+  endAt,
+  getDocs,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  startAt,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import { db } from '../lib/firebase';
+import type { UserProfile } from '../types/chat';
+
+function toMillis(value: unknown): number | null {
+  if (typeof value === 'number') return value;
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    'toMillis' in value &&
+    typeof (value as { toMillis: unknown }).toMillis === 'function'
+  ) {
+    return (value as { toMillis: () => number }).toMillis();
+  }
+  return null;
+}
+
+function mapDocToProfile(data: Record<string, unknown>): UserProfile {
+  return {
+    uid: String(data.uid ?? ''),
+    displayName: String(data.displayName ?? 'User'),
+    displayNameLower: String(data.displayNameLower ?? ''),
+    photoURL: typeof data.photoURL === 'string' ? data.photoURL : null,
+    createdAt: toMillis(data.createdAt),
+  };
+}
+
+export async function upsertPublicProfile(user: {
+  uid: string;
+  displayName: string;
+  photoURL?: string | null;
+}): Promise<void> {
+  if (!db) return;
+  const trimmedName = user.displayName.trim() || 'User';
+  const userRef = doc(db, 'users', user.uid);
+
+  // Never store email on public /users documents
+  await setDoc(
+    userRef,
+    {
+      uid: user.uid,
+      displayName: trimmedName,
+      displayNameLower: trimmedName.toLowerCase(),
+      photoURL: user.photoURL ?? null,
+      createdAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
+}
+
+export async function searchUsersByName(
+  searchTerm: string,
+  excludeUid: string
+): Promise<UserProfile[]> {
+  if (!db) return [];
+  const normalized = searchTerm.trim().toLowerCase();
+  if (!normalized) return [];
+
+  const usersRef = collection(db, 'users');
+  const q = query(
+    usersRef,
+    orderBy('displayNameLower'),
+    startAt(normalized),
+    endAt(`${normalized}\uf8ff`),
+    limit(20)
+  );
+
+  const snapshot = await getDocs(q);
+  return snapshot.docs
+    .map((d) => mapDocToProfile(d.data() as Record<string, unknown>))
+    .filter((profile) => profile.uid !== excludeUid);
+}
+
+export function subscribeToUserProfile(
+  uid: string,
+  onChange: (profile: UserProfile | null) => void
+): Unsubscribe {
+  if (!db || !uid) {
+    onChange(null);
+    return () => {};
+  }
+
+  const userRef = doc(db, 'users', uid);
+  return onSnapshot(userRef, (snap) => {
+    if (!snap.exists()) {
+      onChange(null);
+      return;
+    }
+    onChange(mapDocToProfile(snap.data() as Record<string, unknown>));
+  });
+}
