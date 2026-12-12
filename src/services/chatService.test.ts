@@ -4,17 +4,30 @@ const mockTxGet = vi.fn();
 const mockTxSet = vi.fn();
 const mockTxUpdate = vi.fn();
 const mockRunTransaction = vi.fn(
-  async (_db: unknown, fn: (tx: { get: typeof mockTxGet; set: typeof mockTxSet; update: typeof mockTxUpdate }) => Promise<void>) => {
+  async (
+    _db: unknown,
+    fn: (tx: {
+      get: typeof mockTxGet;
+      set: typeof mockTxSet;
+      update: typeof mockTxUpdate;
+    }) => Promise<void>
+  ) => {
     await fn({ get: mockTxGet, set: mockTxSet, update: mockTxUpdate });
   }
 );
 const mockAddDoc = vi.fn();
+const mockUpdateDoc = vi.fn();
 const mockBatchUpdate = vi.fn();
 const mockBatchCommit = vi.fn();
 const mockOnSnapshot = vi.fn((..._args: unknown[]) => () => {});
+const mockDeleteStorageObject = vi.fn();
 
 vi.mock('../lib/firebase', () => ({
   db: { __mock: true },
+}));
+
+vi.mock('./storageService', () => ({
+  deleteStorageObject: (...args: unknown[]) => mockDeleteStorageObject(...args),
 }));
 
 vi.mock('firebase/firestore', () => ({
@@ -27,6 +40,7 @@ vi.mock('firebase/firestore', () => ({
   runTransaction: (...args: unknown[]) =>
     mockRunTransaction(args[0], args[1] as never),
   addDoc: (...args: unknown[]) => mockAddDoc(...args),
+  updateDoc: (...args: unknown[]) => mockUpdateDoc(...args),
   writeBatch: vi.fn(() => ({
     update: (...args: unknown[]) => mockBatchUpdate(...args),
     commit: (...args: unknown[]) => mockBatchCommit(...args),
@@ -41,6 +55,8 @@ vi.mock('firebase/firestore', () => ({
 
 import {
   sendMessage,
+  editMessage,
+  deleteMessage,
   markMessagesAsRead,
   subscribeToMessages,
   subscribeToUserChats,
@@ -49,9 +65,11 @@ import {
 describe('chatService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockUpdateDoc.mockResolvedValue(undefined);
+    mockDeleteStorageObject.mockResolvedValue(undefined);
   });
 
-  it('sendMessage ignores blank text and rejects > 4000 char messages', async () => {
+  it('sendMessage ignores blank text without attachment and rejects > 4000 char messages', async () => {
     await sendMessage({ senderId: 'u2', recipientId: 'u1', text: '   ' });
     expect(mockRunTransaction).not.toHaveBeenCalled();
 
@@ -89,27 +107,98 @@ describe('chatService', () => {
       {
         senderId: 'u2',
         text: 'Hello!',
+        attachment: null,
         createdAt: 'SERVER_TS',
         readAt: null,
+        editedAt: null,
+        deletedAt: null,
       }
     );
   });
 
-  it('sendMessage updates existing chat doc via transaction and increments recipient unread count', async () => {
+  it('sendMessage supports image/file attachment with empty caption', async () => {
     mockTxGet.mockResolvedValueOnce({ exists: () => true });
 
-    await sendMessage({ senderId: 'u1', recipientId: 'u2', text: 'Ping' });
+    const attachment = {
+      url: 'https://cdn.example.com/pic.png',
+      name: 'pic.png',
+      size: 1024,
+      mimeType: 'image/png',
+      kind: 'image' as const,
+      storagePath: 'chats/u1_u2/u1_123_pic.png',
+    };
+
+    await sendMessage({
+      senderId: 'u1',
+      recipientId: 'u2',
+      text: '',
+      attachment,
+    });
 
     expect(mockTxUpdate).toHaveBeenCalledWith(
       { path: 'chats/u1_u2' },
       {
-        lastMessage: 'Ping',
+        lastMessage: '📷 Photo',
         lastMessageAt: 'SERVER_TS',
         lastMessageSenderId: 'u1',
         'unreadCounts.u2': { __increment: 1 },
       }
     );
-    expect(mockAddDoc).toHaveBeenCalledTimes(1);
+    expect(mockAddDoc).toHaveBeenCalledWith(
+      { path: 'chats/u1_u2/messages' },
+      expect.objectContaining({
+        senderId: 'u1',
+        text: '',
+        attachment,
+      })
+    );
+  });
+
+  it('editMessage validates text, updates message with editedAt, and updates chat lastMessage when latest', async () => {
+    await expect(
+      editMessage({ chatId: 'u1_u2', messageId: 'm1', newText: '   ' })
+    ).rejects.toThrow(/empty/i);
+
+    await editMessage({
+      chatId: 'u1_u2',
+      messageId: 'm1',
+      newText: ' Edited text ',
+      isLastMessage: true,
+    });
+
+    expect(mockUpdateDoc).toHaveBeenNthCalledWith(
+      1,
+      { path: 'chats/u1_u2/messages/m1' },
+      { text: 'Edited text', editedAt: 'SERVER_TS' }
+    );
+    expect(mockUpdateDoc).toHaveBeenNthCalledWith(
+      2,
+      { path: 'chats/u1_u2' },
+      { lastMessage: 'Edited text' }
+    );
+  });
+
+  it('deleteMessage soft-deletes message, updates lastMessage when latest, and deletes storage file', async () => {
+    await deleteMessage({
+      chatId: 'u1_u2',
+      messageId: 'm1',
+      storagePath: 'chats/u1_u2/u1_123_pic.png',
+      isLastMessage: true,
+    });
+
+    expect(mockUpdateDoc).toHaveBeenNthCalledWith(
+      1,
+      { path: 'chats/u1_u2/messages/m1' },
+      { text: '', attachment: null, deletedAt: 'SERVER_TS' }
+    );
+    expect(mockUpdateDoc).toHaveBeenNthCalledWith(
+      2,
+      { path: 'chats/u1_u2' },
+      { lastMessage: 'This message was deleted' }
+    );
+    expect(mockDeleteStorageObject).toHaveBeenCalledWith(
+      'chats/u1_u2/u1_123_pic.png'
+    );
   });
 
   it('attaches error handlers to Firestore onSnapshot subscriptions', () => {

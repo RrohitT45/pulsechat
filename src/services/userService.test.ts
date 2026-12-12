@@ -3,11 +3,20 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const mockGetDoc = vi.fn();
 const mockSetDoc = vi.fn();
 const mockGetDocs = vi.fn();
+const mockUpdateProfile = vi.fn();
 const mockDoc = vi.fn((_db: unknown, col: string, id: string) => ({ col, id }));
 const mockCollection = vi.fn((_db: unknown, col: string) => ({ col }));
+const { mockAuth } = vi.hoisted(() => ({
+  mockAuth: { currentUser: { uid: 'u1' } as { uid: string } | null },
+}));
 
 vi.mock('../lib/firebase', () => ({
   db: { __mock: true },
+  auth: mockAuth,
+}));
+
+vi.mock('firebase/auth', () => ({
+  updateProfile: (...args: unknown[]) => mockUpdateProfile(...args),
 }));
 
 vi.mock('firebase/firestore', () => ({
@@ -25,11 +34,17 @@ vi.mock('firebase/firestore', () => ({
   serverTimestamp: vi.fn(() => 'SERVER_TS'),
 }));
 
-import { upsertPublicProfile, searchUsersByName } from './userService';
+import {
+  upsertPublicProfile,
+  searchUsersByName,
+  updateUserProfileDetails,
+} from './userService';
 
 describe('userService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockUpdateProfile.mockResolvedValue(undefined);
+    mockSetDoc.mockResolvedValue(undefined);
   });
 
   it('upsertPublicProfile writes createdAt only on new profile and strips email', async () => {
@@ -75,6 +90,44 @@ describe('userService', () => {
     expect('createdAt' in payload).toBe(false);
   });
 
+  it('updateUserProfileDetails validates name/about and updates Auth and Firestore without email', async () => {
+    await expect(
+      updateUserProfileDetails({ uid: 'u1', displayName: 'A', about: 'hi' })
+    ).rejects.toThrow(/2 characters/i);
+
+    await expect(
+      updateUserProfileDetails({
+        uid: 'u1',
+        displayName: 'Alice',
+        about: 'x'.repeat(141),
+      })
+    ).rejects.toThrow(/140/);
+
+    mockGetDoc.mockResolvedValueOnce({ exists: () => true });
+    await updateUserProfileDetails({
+      uid: 'u1',
+      displayName: '  Alice Wonder ',
+      about: ' Building cool things ',
+      photoURL: 'https://cdn.example.com/avatar.png',
+    });
+
+    expect(mockUpdateProfile).toHaveBeenCalledWith(
+      { uid: 'u1' },
+      {
+        displayName: 'Alice Wonder',
+        photoURL: 'https://cdn.example.com/avatar.png',
+      }
+    );
+    const [, payload] = mockSetDoc.mock.calls[0];
+    expect(payload).toEqual({
+      uid: 'u1',
+      displayName: 'Alice Wonder',
+      displayNameLower: 'alice wonder',
+      about: 'Building cool things',
+      photoURL: 'https://cdn.example.com/avatar.png',
+    });
+  });
+
   it('searchUsersByName excludes current user and omits email', async () => {
     mockGetDocs.mockResolvedValueOnce({
       docs: [
@@ -92,6 +145,7 @@ describe('userService', () => {
             displayName: 'Alina',
             displayNameLower: 'alina',
             photoURL: 'https://example.com/a.png',
+            about: 'Designer',
           }),
         },
       ],
@@ -104,6 +158,7 @@ describe('userService', () => {
         displayName: 'Alina',
         displayNameLower: 'alina',
         photoURL: 'https://example.com/a.png',
+        about: 'Designer',
         createdAt: null,
       },
     ]);

@@ -1,3 +1,4 @@
+import { updateProfile } from 'firebase/auth';
 import {
   collection,
   doc,
@@ -13,8 +14,10 @@ import {
   startAt,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { auth, db } from '../lib/firebase';
 import type { UserProfile } from '../types/chat';
+
+export const MAX_ABOUT_LENGTH = 140;
 
 function toMillis(value: unknown): number | null {
   if (typeof value === 'number') return value;
@@ -35,6 +38,7 @@ function mapDocToProfile(data: Record<string, unknown>): UserProfile {
     displayName: String(data.displayName ?? 'User'),
     displayNameLower: String(data.displayNameLower ?? ''),
     photoURL: typeof data.photoURL === 'string' ? data.photoURL : null,
+    about: typeof data.about === 'string' ? data.about : undefined,
     createdAt: toMillis(data.createdAt),
   };
 }
@@ -61,6 +65,48 @@ export async function upsertPublicProfile(user: {
   }
 
   // Never store email on public /users documents
+  await setDoc(userRef, payload, { merge: true });
+}
+
+export async function updateUserProfileDetails(params: {
+  uid: string;
+  displayName: string;
+  about: string;
+  photoURL?: string | null;
+}): Promise<void> {
+  const trimmedName = params.displayName.trim();
+  const trimmedAbout = params.about.trim();
+
+  if (trimmedName.length < 2) {
+    throw new Error('Display name must be at least 2 characters.');
+  }
+  if (trimmedAbout.length > MAX_ABOUT_LENGTH) {
+    throw new Error(`About cannot exceed ${MAX_ABOUT_LENGTH} characters.`);
+  }
+
+  if (auth?.currentUser && auth.currentUser.uid === params.uid) {
+    await updateProfile(auth.currentUser, {
+      displayName: trimmedName,
+      photoURL: params.photoURL ?? null,
+    });
+  }
+
+  if (!db) return;
+  const userRef = doc(db, 'users', params.uid);
+  const existing = await getDoc(userRef);
+
+  const payload: Record<string, unknown> = {
+    uid: params.uid,
+    displayName: trimmedName,
+    displayNameLower: trimmedName.toLowerCase(),
+    about: trimmedAbout,
+    photoURL: params.photoURL ?? null,
+  };
+
+  if (!existing.exists()) {
+    payload.createdAt = serverTimestamp();
+  }
+
   await setDoc(userRef, payload, { merge: true });
 }
 

@@ -8,13 +8,15 @@ import {
   query,
   runTransaction,
   serverTimestamp,
+  updateDoc,
   where,
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { getChatId, getSortedParticipants } from '../lib/chatUtils';
-import type { ChatMessage, ChatThread } from '../types/chat';
+import { deleteStorageObject } from './storageService';
+import type { ChatMessage, ChatThread, MessageAttachment } from '../types/chat';
 
 export const MAX_MESSAGE_LENGTH = 4000;
 
@@ -29,6 +31,23 @@ function toMillis(value: unknown): number | null {
     return (value as { toMillis: () => number }).toMillis();
   }
   return null;
+}
+
+function mapAttachment(raw: unknown): MessageAttachment | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.url !== 'string' || typeof obj.name !== 'string') return null;
+  return {
+    url: obj.url,
+    name: obj.name,
+    size: typeof obj.size === 'number' ? obj.size : 0,
+    mimeType:
+      typeof obj.mimeType === 'string'
+        ? obj.mimeType
+        : 'application/octet-stream',
+    kind: obj.kind === 'image' ? 'image' : 'file',
+    storagePath: typeof obj.storagePath === 'string' ? obj.storagePath : '',
+  };
 }
 
 export function subscribeToUserChats(
@@ -97,8 +116,11 @@ export function subscribeToMessages(
           id: docSnap.id,
           senderId: String(data.senderId ?? ''),
           text: String(data.text ?? ''),
+          attachment: mapAttachment(data.attachment),
           createdAt: toMillis(data.createdAt),
           readAt: toMillis(data.readAt),
+          editedAt: toMillis(data.editedAt),
+          deletedAt: toMillis(data.deletedAt),
         };
       });
       onChange(items);
@@ -113,15 +135,23 @@ export async function sendMessage(params: {
   senderId: string;
   recipientId: string;
   text: string;
+  attachment?: MessageAttachment | null;
 }): Promise<void> {
   if (!db) return;
   const trimmed = params.text.trim();
-  if (!trimmed) return;
+  const attachment = params.attachment ?? null;
+  if (!trimmed && !attachment) return;
   if (trimmed.length > MAX_MESSAGE_LENGTH) {
     throw new Error(
       `Message cannot exceed ${MAX_MESSAGE_LENGTH} characters.`
     );
   }
+
+  const previewText = trimmed
+    ? trimmed
+    : attachment!.kind === 'image'
+      ? '📷 Photo'
+      : `📎 ${attachment!.name}`;
 
   const chatId = getChatId(params.senderId, params.recipientId);
   const participants = getSortedParticipants(
@@ -137,7 +167,7 @@ export async function sendMessage(params: {
     if (!chatSnap.exists()) {
       tx.set(chatRef, {
         participants,
-        lastMessage: trimmed,
+        lastMessage: previewText,
         lastMessageAt: serverTimestamp(),
         lastMessageSenderId: params.senderId,
         unreadCounts: {
@@ -147,7 +177,7 @@ export async function sendMessage(params: {
       });
     } else {
       tx.update(chatRef, {
-        lastMessage: trimmed,
+        lastMessage: previewText,
         lastMessageAt: serverTimestamp(),
         lastMessageSenderId: params.senderId,
         [`unreadCounts.${params.recipientId}`]: increment(1),
@@ -159,9 +189,65 @@ export async function sendMessage(params: {
   await addDoc(messagesRef, {
     senderId: params.senderId,
     text: trimmed,
+    attachment,
     createdAt: serverTimestamp(),
     readAt: null,
+    editedAt: null,
+    deletedAt: null,
   });
+}
+
+export async function editMessage(params: {
+  chatId: string;
+  messageId: string;
+  newText: string;
+  isLastMessage?: boolean;
+}): Promise<void> {
+  if (!db) return;
+  const trimmed = params.newText.trim();
+  if (!trimmed) {
+    throw new Error('Message cannot be empty.');
+  }
+  if (trimmed.length > MAX_MESSAGE_LENGTH) {
+    throw new Error(
+      `Message cannot exceed ${MAX_MESSAGE_LENGTH} characters.`
+    );
+  }
+
+  const msgRef = doc(db, 'chats', params.chatId, 'messages', params.messageId);
+  await updateDoc(msgRef, {
+    text: trimmed,
+    editedAt: serverTimestamp(),
+  });
+
+  if (params.isLastMessage) {
+    const chatRef = doc(db, 'chats', params.chatId);
+    await updateDoc(chatRef, { lastMessage: trimmed });
+  }
+}
+
+export async function deleteMessage(params: {
+  chatId: string;
+  messageId: string;
+  storagePath?: string | null;
+  isLastMessage?: boolean;
+}): Promise<void> {
+  if (!db) return;
+  const msgRef = doc(db, 'chats', params.chatId, 'messages', params.messageId);
+  await updateDoc(msgRef, {
+    text: '',
+    attachment: null,
+    deletedAt: serverTimestamp(),
+  });
+
+  if (params.isLastMessage) {
+    const chatRef = doc(db, 'chats', params.chatId);
+    await updateDoc(chatRef, { lastMessage: 'This message was deleted' });
+  }
+
+  if (params.storagePath) {
+    await deleteStorageObject(params.storagePath);
+  }
 }
 
 const MAX_BATCH_OPS = 450;
