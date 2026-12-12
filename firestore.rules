@@ -11,7 +11,9 @@ service cloud.firestore {
         && request.resource.data.uid == userId
         && request.resource.data.displayName is string
         && request.resource.data.displayName.size() >= 1
-        && request.resource.data.displayNameLower is string;
+        && request.resource.data.displayNameLower is string
+        && (!('about' in request.resource.data) || (request.resource.data.about is string && request.resource.data.about.size() <= 140))
+        && (!('photoURL' in request.resource.data) || request.resource.data.photoURL == null || request.resource.data.photoURL is string);
       allow delete: if false;
     }
 
@@ -50,21 +52,60 @@ service cloud.firestore {
             && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants;
         }
 
+        function notDeleted() {
+          return !('deletedAt' in resource.data) || resource.data.deletedAt == null;
+        }
+
         allow read: if isParticipant();
 
         allow create: if isParticipant()
           && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.readAt == null
+          && (!('deletedAt' in request.resource.data) || request.resource.data.deletedAt == null)
+          && (!('editedAt' in request.resource.data) || request.resource.data.editedAt == null)
           && request.resource.data.text is string
-          && request.resource.data.text.size() > 0
           && request.resource.data.text.size() <= 4000
-          && request.resource.data.readAt == null;
+          && (
+            request.resource.data.text.size() > 0
+            || (
+              request.resource.data.attachment is map
+              && request.resource.data.attachment.url is string
+              && request.resource.data.attachment.name is string
+              && request.resource.data.attachment.size is int
+              && request.resource.data.attachment.size > 0
+              && request.resource.data.attachment.size <= 10485760
+              && request.resource.data.attachment.kind in ['image', 'file']
+            )
+          );
 
-        // Only the recipient can mark an unread message as read, and only readAt may change
-        allow update: if isParticipant()
-          && resource.data.senderId != request.auth.uid
-          && resource.data.readAt == null
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt'])
-          && request.resource.data.readAt != null;
+        allow update: if isParticipant() && (
+          // 1. Recipient marks an unread message as read
+          (
+            resource.data.senderId != request.auth.uid
+            && resource.data.readAt == null
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt'])
+            && request.resource.data.readAt != null
+          )
+          // 2. Sender edits text of their own non-deleted message
+          || (
+            resource.data.senderId == request.auth.uid
+            && notDeleted()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'editedAt'])
+            && request.resource.data.text is string
+            && request.resource.data.text.size() > 0
+            && request.resource.data.text.size() <= 4000
+            && request.resource.data.editedAt != null
+          )
+          // 3. Sender soft-deletes their own message
+          || (
+            resource.data.senderId == request.auth.uid
+            && notDeleted()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'attachment', 'deletedAt'])
+            && request.resource.data.text == ''
+            && (!('attachment' in request.resource.data) || request.resource.data.attachment == null)
+            && request.resource.data.deletedAt != null
+          )
+        );
 
         allow delete: if false;
       }

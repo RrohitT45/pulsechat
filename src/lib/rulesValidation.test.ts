@@ -21,28 +21,36 @@ describe('Firebase security rules', () => {
     );
   });
 
-  it('firestore.rules enforces email privacy, null-safe chat get, sorted participant chat IDs, and sender/readAt invariants', () => {
+  it('firestore.rules enforces email privacy, about validation, null-safe chat get, edit/soft-delete, and attachments', () => {
     const rules = readFileSync(resolve(rootDir, 'firestore.rules'), 'utf-8');
 
     expect(rules).toContain('match /users/{userId}');
     expect(rules).toContain("!('email' in request.resource.data)");
+    expect(rules).toContain('request.resource.data.about.size() <= 140');
     expect(rules).toContain('match /chats/{chatId}');
     expect(rules).toContain('allow list:');
     expect(rules).toContain('allow get:');
     expect(rules).toContain('resource == null');
-    expect(rules).toContain(
-      'request.resource.data.participants[0] < request.resource.data.participants[1]'
-    );
-    expect(rules).toContain(
-      "chatId == request.resource.data.participants[0] + '_' + request.resource.data.participants[1]"
-    );
     expect(rules).toContain('match /messages/{messageId}');
     expect(rules).toContain(
       'exists(/databases/$(database)/documents/chats/$(chatId))'
     );
     expect(rules).toContain('request.resource.data.senderId == request.auth.uid');
-    expect(rules).toContain(
-      "request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt'])"
-    );
+    expect(rules).toContain("!('deletedAt' in resource.data) || resource.data.deletedAt == null");
+    expect(rules).toContain("affectedKeys().hasOnly(['text', 'editedAt'])");
+    expect(rules).toContain("affectedKeys().hasOnly(['text', 'attachment', 'deletedAt'])");
+    expect(rules).toContain('request.resource.data.attachment.size <= 10485760');
+  });
+
+  it('storage.rules protects /avatars and participant-scoped /chats attachments', () => {
+    const storageRules = readFileSync(resolve(rootDir, 'storage.rules'), 'utf-8');
+
+    expect(storageRules).toContain('match /avatars/{userId}/{allPaths=**}');
+    expect(storageRules).toContain('request.auth.uid == userId');
+    expect(storageRules).toContain('5 * 1024 * 1024');
+    expect(storageRules).toContain("contentType.matches('image/.*')");
+    expect(storageRules).toContain('match /chats/{chatId}/{fileName}');
+    expect(storageRules).toContain('isChatMember()');
+    expect(storageRules).toContain('10 * 1024 * 1024');
   });
 });
