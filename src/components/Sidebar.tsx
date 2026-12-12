@@ -7,8 +7,10 @@ interface SidebarProps {
   myUid: string;
   myName: string;
   myPhotoURL: string | null;
+  myAbout?: string;
   chats: ChatThread[];
   activeChatId: string | null;
+  onEditProfile?: () => void;
   onSelectUser: (user: UserProfile) => void;
   onSelectChat: (chat: ChatThread, peer: UserProfile | null) => void;
   onLogout: () => void;
@@ -18,8 +20,10 @@ export function Sidebar({
   myUid,
   myName,
   myPhotoURL,
+  myAbout,
   chats,
   activeChatId,
+  onEditProfile,
   onSelectUser,
   onSelectChat,
   onLogout,
@@ -30,6 +34,8 @@ export function Sidebar({
         myUid={myUid}
         myName={myName}
         myPhotoURL={myPhotoURL}
+        myAbout={myAbout}
+        onEditProfile={onEditProfile}
         onLogout={onLogout}
       />
       <UserSearch myUid={myUid} onSelectUser={onSelectUser} />

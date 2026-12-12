@@ -2,20 +2,32 @@ import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { getChatId, getOtherParticipant } from '../lib/chatUtils';
 import { subscribeToUserChats } from '../services/chatService';
+import { subscribeToUserProfile } from '../services/userService';
 import type { ChatThread, UserProfile } from '../types/chat';
 import { ChatWindow } from '../components/ChatWindow';
+import { ProfileModal } from '../components/ProfileModal';
 import { Sidebar } from '../components/Sidebar';
 
 export function ChatPage() {
   const { user, logout } = useAuth();
   const [chats, setChats] = useState<ChatThread[]>([]);
+  const [myProfile, setMyProfile] = useState<UserProfile | null>(null);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [activePeerUid, setActivePeerUid] = useState<string | null>(null);
   const [activePeerProfile, setActivePeerProfile] =
     useState<UserProfile | null>(null);
 
   const myUid = user?.uid ?? '';
-  const myName = user?.displayName?.trim() || 'User';
-  const myPhotoURL = user?.photoURL ?? null;
+  const myName =
+    myProfile?.displayName?.trim() || user?.displayName?.trim() || 'User';
+  const myPhotoURL =
+    myProfile !== null ? myProfile.photoURL : (user?.photoURL ?? null);
+  const myAbout = myProfile?.about ?? '';
+
+  useEffect(() => {
+    if (!myUid) return;
+    return subscribeToUserProfile(myUid, setMyProfile);
+  }, [myUid]);
 
   useEffect(() => {
     if (!myUid) return;
@@ -51,8 +63,10 @@ export function ChatPage() {
           myUid={myUid}
           myName={myName}
           myPhotoURL={myPhotoURL}
+          myAbout={myAbout}
           chats={chats}
           activeChatId={activeChatId}
+          onEditProfile={() => setProfileOpen(true)}
           onSelectUser={handleSelectUser}
           onSelectChat={handleSelectChat}
           onLogout={() => void logout()}
@@ -77,6 +91,27 @@ export function ChatPage() {
           }}
         />
       </div>
+
+      {myUid && (
+        <ProfileModal
+          isOpen={profileOpen}
+          uid={myUid}
+          initialName={myName}
+          initialAbout={myAbout}
+          initialPhotoURL={myPhotoURL}
+          onClose={() => setProfileOpen(false)}
+          onSaved={(updated) => {
+            setMyProfile((prev) => ({
+              uid: myUid,
+              displayName: updated.displayName,
+              displayNameLower: updated.displayName.toLowerCase(),
+              photoURL: updated.photoURL,
+              about: updated.about,
+              createdAt: prev?.createdAt ?? null,
+            }));
+          }}
+        />
+      )}
     </main>
   );
 }

@@ -6,6 +6,8 @@ interface UserProfileBarProps {
   myUid: string;
   myName: string;
   myPhotoURL: string | null;
+  myAbout?: string;
+  onEditProfile?: () => void;
   onLogout: () => void;
 }
 
@@ -13,11 +15,19 @@ export function UserProfileBar({
   myUid,
   myName,
   myPhotoURL,
+  myAbout,
+  onEditProfile,
   onLogout,
 }: UserProfileBarProps) {
   return (
     <header className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
-      <div className="flex min-w-0 items-center gap-3">
+      <button
+        type="button"
+        onClick={onEditProfile}
+        title="Edit profile"
+        aria-label="Edit profile"
+        className="flex min-w-0 items-center gap-3 rounded-xl px-1 py-0.5 text-left transition hover:bg-slate-200/60 dark:hover:bg-slate-800"
+      >
         <Avatar
           uid={myUid}
           name={myName}
@@ -25,10 +35,17 @@ export function UserProfileBar({
           isOnline={true}
           size="sm"
         />
-        <span className="truncate text-sm font-semibold text-slate-900 dark:text-white">
-          {myName}
-        </span>
-      </div>
+        <div className="min-w-0">
+          <span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">
+            {myName}
+          </span>
+          {myAbout && (
+            <span className="block truncate text-[11px] text-slate-500 dark:text-slate-400">
+              {myAbout}
+            </span>
+          )}
+        </div>
+      </button>
 
       <div className="flex items-center gap-1">
         <ThemeToggle />

@@ -17,6 +17,7 @@ import type {
   UserProfile,
 } from '../types/chat';
 import { ChatHeader } from './ChatHeader';
+import { ContactInfoModal } from './ContactInfoModal';
 import { MessageInput } from './MessageInput';
 import { MessageList } from './MessageList';
 
@@ -47,6 +48,7 @@ export function ChatWindow({
     lastChanged: null,
   });
   const [isPeerTyping, setIsPeerTyping] = useState(false);
+  const [contactInfoOpen, setContactInfoOpen] = useState(false);
   const [readResyncTick, setReadResyncTick] = useState(0);
   const markingReadRef = useRef(false);
   const pendingReadResyncRef = useRef(false);
@@ -160,6 +162,7 @@ export function ChatWindow({
         peerPhotoURL={peerProfile?.photoURL ?? null}
         presence={presence}
         isPeerTyping={isPeerTyping}
+        onOpenContactInfo={() => setContactInfoOpen(true)}
         onBack={onBack}
       />
 
@@ -175,6 +178,16 @@ export function ChatWindow({
             text,
           });
         }}
+      />
+
+      <ContactInfoModal
+        isOpen={contactInfoOpen}
+        peerUid={peerUid}
+        peerName={peerName}
+        peerPhotoURL={peerProfile?.photoURL ?? null}
+        peerAbout={peerProfile?.about}
+        presence={presence}
+        onClose={() => setContactInfoOpen(false)}
       />
     </section>
   );

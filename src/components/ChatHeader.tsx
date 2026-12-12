@@ -9,6 +9,7 @@ interface ChatHeaderProps {
   peerPhotoURL: string | null;
   presence: PresenceStatus;
   isPeerTyping: boolean;
+  onOpenContactInfo?: () => void;
   onBack: () => void;
 }
 
@@ -18,6 +19,7 @@ export function ChatHeader({
   peerPhotoURL,
   presence,
   isPeerTyping,
+  onOpenContactInfo,
   onBack,
 }: ChatHeaderProps) {
   const isOnline = presence.state === 'online';
@@ -38,28 +40,35 @@ export function ChatHeader({
         <ArrowLeft className="h-5 w-5" />
       </button>
 
-      <Avatar
-        uid={peerUid}
-        name={peerName}
-        photoURL={peerPhotoURL}
-        isOnline={isOnline}
-        size="sm"
-      />
+      <button
+        type="button"
+        onClick={onOpenContactInfo}
+        aria-label="View contact info"
+        className="flex min-w-0 flex-1 items-center gap-3 rounded-xl px-1 py-0.5 text-left transition hover:bg-slate-100/70 dark:hover:bg-slate-800/60"
+      >
+        <Avatar
+          uid={peerUid}
+          name={peerName}
+          photoURL={peerPhotoURL}
+          isOnline={isOnline}
+          size="sm"
+        />
 
-      <div className="min-w-0 flex-1">
-        <h2 className="truncate text-sm font-semibold text-slate-900 dark:text-white">
-          {peerName}
-        </h2>
-        <p
-          className={`truncate text-xs ${
-            isPeerTyping
-              ? 'font-medium text-emerald-600 dark:text-emerald-400'
-              : 'text-slate-500 dark:text-slate-400'
-          }`}
-        >
-          {statusText}
-        </p>
-      </div>
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-sm font-semibold text-slate-900 dark:text-white">
+            {peerName}
+          </h2>
+          <p
+            className={`truncate text-xs ${
+              isPeerTyping
+                ? 'font-medium text-emerald-600 dark:text-emerald-400'
+                : 'text-slate-500 dark:text-slate-400'
+            }`}
+          >
+            {statusText}
+          </p>
+        </div>
+      </button>
     </header>
   );
 }
