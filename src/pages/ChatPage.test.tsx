@@ -25,6 +25,7 @@ vi.mock('../context/AuthContext', () => ({
 }));
 
 vi.mock('../services/chatService', () => ({
+  MAX_MESSAGE_LENGTH: 4000,
   subscribeToUserChats: (...args: unknown[]) => mockSubscribeToUserChats(...args),
   subscribeToMessages: (...args: unknown[]) => mockSubscribeToMessages(...args),
   sendMessage: (...args: unknown[]) => mockSendMessage(...args),
@@ -96,8 +97,8 @@ describe('ChatPage', () => {
       (uid: string, cb: (p: UserProfile | null) => void) => {
         cb({
           uid,
-          displayName: 'Bob',
-          displayNameLower: 'bob',
+          displayName: uid === 'u2' ? 'Bob' : 'New Peer',
+          displayNameLower: uid === 'u2' ? 'bob' : 'new peer',
           photoURL: null,
         });
         return () => {};
@@ -130,17 +131,14 @@ describe('ChatPage', () => {
       screen.getByText(/select a conversation or search for a user/i)
     ).toBeInTheDocument();
 
-    // Open chat with Bob
     fireEvent.click(screen.getByRole('button', { name: /bob/i }));
 
     expect(screen.getByText('Online')).toBeInTheDocument();
     expect(screen.getByLabelText('Back to chats')).toBeInTheDocument();
 
-    // Ticks on my messages (Sent vs Read)
     expect(screen.getByLabelText('Sent')).toBeInTheDocument();
     expect(screen.getByLabelText('Read')).toBeInTheDocument();
 
-    // Marks unread incoming messages as read
     await waitFor(() => {
       expect(mockMarkMessagesAsRead).toHaveBeenCalledWith({
         chatId: 'u1_u2',
@@ -150,7 +148,6 @@ describe('ChatPage', () => {
       });
     });
 
-    // Typing indicator overrides Online in header
     act(() => {
       typingCallback?.(true);
     });
@@ -161,6 +158,53 @@ describe('ChatPage', () => {
       presenceCallback?.({ state: 'offline', lastChanged: null });
     });
     expect(await screen.findByText('Offline')).toBeInTheDocument();
+  });
+
+  it('does not subscribe to messages when opening a brand new chat with no activeChat doc yet', async () => {
+    mockSearchUsersByName.mockResolvedValueOnce([
+      {
+        uid: 'u9',
+        displayName: 'New Peer',
+        displayNameLower: 'new peer',
+        photoURL: null,
+      },
+    ]);
+
+    render(
+      <ThemeProvider>
+        <ChatPage />
+      </ThemeProvider>
+    );
+
+    fireEvent.change(screen.getByPlaceholderText(/search users/i), {
+      target: { value: 'new' },
+    });
+
+    const userBtn = await screen.findByRole('button', { name: /new peer/i });
+    fireEvent.click(userBtn);
+
+    expect(mockSubscribeToMessages).not.toHaveBeenCalled();
+    expect(
+      screen.getByText(/say hello to start the conversation/i)
+    ).toBeInTheDocument();
+  });
+
+  it('preserves input text and displays an error if sending fails', async () => {
+    mockSendMessage.mockRejectedValueOnce(new Error('Network error'));
+
+    render(
+      <ThemeProvider>
+        <ChatPage />
+      </ThemeProvider>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /bob/i }));
+    const input = screen.getByPlaceholderText(/type a message/i);
+    fireEvent.change(input, { target: { value: 'Unsent text' } });
+    fireEvent.click(screen.getByRole('button', { name: /send message/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/network error/i);
+    expect(input).toHaveValue('Unsent text');
   });
 
   it('supports emoji picker insertion and sending messages', async () => {

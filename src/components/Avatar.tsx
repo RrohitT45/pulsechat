@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { getAvatarColor, getInitials } from '../lib/chatUtils';
 
 interface AvatarProps {
@@ -23,6 +23,11 @@ export function Avatar({
   size = 'md',
 }: AvatarProps) {
   const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [photoURL, uid]);
+
   const showImage = Boolean(photoURL) && !imgFailed;
 
   return (

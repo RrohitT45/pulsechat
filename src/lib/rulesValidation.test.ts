@@ -21,19 +21,25 @@ describe('Firebase security rules', () => {
     );
   });
 
-  it('firestore.rules enforces email privacy, sorted participant chat IDs, and sender/readAt invariants', () => {
+  it('firestore.rules enforces email privacy, null-safe chat get, sorted participant chat IDs, and sender/readAt invariants', () => {
     const rules = readFileSync(resolve(rootDir, 'firestore.rules'), 'utf-8');
 
-    expect(rules).toContain("match /users/{userId}");
+    expect(rules).toContain('match /users/{userId}');
     expect(rules).toContain("!('email' in request.resource.data)");
-    expect(rules).toContain("match /chats/{chatId}");
+    expect(rules).toContain('match /chats/{chatId}');
+    expect(rules).toContain('allow list:');
+    expect(rules).toContain('allow get:');
+    expect(rules).toContain('resource == null');
     expect(rules).toContain(
       'request.resource.data.participants[0] < request.resource.data.participants[1]'
     );
     expect(rules).toContain(
       "chatId == request.resource.data.participants[0] + '_' + request.resource.data.participants[1]"
     );
-    expect(rules).toContain("match /messages/{messageId}");
+    expect(rules).toContain('match /messages/{messageId}');
+    expect(rules).toContain(
+      'exists(/databases/$(database)/documents/chats/$(chatId))'
+    );
     expect(rules).toContain('request.resource.data.senderId == request.auth.uid');
     expect(rules).toContain(
       "request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt'])"

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { MessageSquareText } from 'lucide-react';
 import {
   markMessagesAsRead,
@@ -41,11 +41,13 @@ export function ChatWindow({
     initialPeer
   );
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [loadedChatId, setLoadedChatId] = useState<string | null>(null);
   const [presence, setPresence] = useState<PresenceStatus>({
     state: 'offline',
     lastChanged: null,
   });
   const [isPeerTyping, setIsPeerTyping] = useState(false);
+  const markingReadRef = useRef(false);
 
   useEffect(() => {
     setPeerProfile(initialPeer);
@@ -71,26 +73,46 @@ export function ChatWindow({
     return subscribeToTyping(chatId, peerUid, setIsPeerTyping);
   }, [chatId, peerUid]);
 
-  useEffect(() => {
-    if (!chatId) {
-      setMessages([]);
-      return;
-    }
-    return subscribeToMessages(chatId, setMessages);
-  }, [chatId]);
+  const chatExists = Boolean(activeChat);
 
   useEffect(() => {
-    if (!chatId) return;
+    setMessages([]);
+    setLoadedChatId(null);
+
+    if (!chatId || !chatExists) {
+      return;
+    }
+
+    return subscribeToMessages(chatId, (nextMessages) => {
+      setMessages(nextMessages);
+      setLoadedChatId(chatId);
+    });
+  }, [chatId, chatExists]);
+
+  useEffect(() => {
+    if (!chatId || !chatExists || loadedChatId !== chatId) return;
 
     const unreadCount = activeChat?.unreadCounts[myUid] ?? 0;
     const syncRead = () => {
       if (document.visibilityState !== 'visible') return;
+      if (markingReadRef.current) return;
+
+      const hasUnread =
+        unreadCount > 0 ||
+        messages.some((m) => m.senderId !== myUid && m.readAt === null);
+      if (!hasUnread) return;
+
+      markingReadRef.current = true;
       void markMessagesAsRead({
         chatId,
         myUid,
         messages,
         unreadCount,
-      });
+      })
+        .catch(() => {})
+        .finally(() => {
+          markingReadRef.current = false;
+        });
     };
 
     syncRead();
@@ -100,7 +122,7 @@ export function ChatWindow({
       document.removeEventListener('visibilitychange', syncRead);
       window.removeEventListener('focus', syncRead);
     };
-  }, [chatId, myUid, messages, activeChat]);
+  }, [chatId, chatExists, loadedChatId, myUid, messages, activeChat]);
 
   if (!chatId || !peerUid) {
     return (

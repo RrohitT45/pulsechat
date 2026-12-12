@@ -9,6 +9,7 @@ import EmojiPicker, { Theme as EmojiTheme } from 'emoji-picker-react';
 import { SendHorizontal, Smile } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
+import { MAX_MESSAGE_LENGTH } from '../services/chatService';
 import { setTypingStatus } from '../services/presenceService';
 
 interface MessageInputProps {
@@ -23,6 +24,7 @@ export function MessageInput({ chatId, myUid, onSend }: MessageInputProps) {
   const [text, setText] = useState('');
   const [showPicker, setShowPicker] = useState(false);
   const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState('');
 
   const pickerContainerRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -51,6 +53,7 @@ export function MessageInput({ chatId, myUid, onSend }: MessageInputProps) {
   useEffect(() => {
     setText('');
     setShowPicker(false);
+    setSendError('');
   }, [chatId]);
 
   useEffect(() => {
@@ -100,19 +103,33 @@ export function MessageInput({ chatId, myUid, onSend }: MessageInputProps) {
 
   const handleChange = (value: string) => {
     setText(value);
+    if (sendError) setSendError('');
     signalTyping(value);
   };
 
   const handleSubmit = async () => {
     const trimmed = text.trim();
     if (!trimmed || sending) return;
+    if (trimmed.length > MAX_MESSAGE_LENGTH) {
+      setSendError(
+        `Message cannot exceed ${MAX_MESSAGE_LENGTH} characters.`
+      );
+      return;
+    }
 
     setSending(true);
-    setText('');
+    setSendError('');
     setShowPicker(false);
-    await clearTyping();
     try {
       await onSend(trimmed);
+      setText('');
+      await clearTyping();
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Failed to send message. Please try again.';
+      setSendError(msg);
     } finally {
       setSending(false);
       textareaRef.current?.focus();
@@ -131,6 +148,15 @@ export function MessageInput({ chatId, myUid, onSend }: MessageInputProps) {
       ref={pickerContainerRef}
       className="relative border-t border-slate-200 bg-white px-3 py-2.5 dark:border-slate-800 dark:bg-slate-900"
     >
+      {sendError && (
+        <p
+          role="alert"
+          className="mb-2 rounded-lg bg-rose-50 px-3 py-1.5 text-xs text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+        >
+          {sendError}
+        </p>
+      )}
+
       {showPicker && (
         <div className="absolute bottom-full left-3 z-20 mb-2 shadow-xl">
           <EmojiPicker
@@ -158,6 +184,7 @@ export function MessageInput({ chatId, myUid, onSend }: MessageInputProps) {
         <textarea
           ref={textareaRef}
           rows={1}
+          maxLength={MAX_MESSAGE_LENGTH}
           value={text}
           onChange={(e) => handleChange(e.target.value)}
           onKeyDown={handleKeyDown}

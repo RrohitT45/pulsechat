@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+const mockGetDoc = vi.fn();
 const mockSetDoc = vi.fn();
 const mockGetDocs = vi.fn();
 const mockDoc = vi.fn((_db: unknown, col: string, id: string) => ({ col, id }));
@@ -12,6 +13,7 @@ vi.mock('../lib/firebase', () => ({
 vi.mock('firebase/firestore', () => ({
   collection: (db: unknown, col: string) => mockCollection(db, col),
   doc: (db: unknown, col: string, id: string) => mockDoc(db, col, id),
+  getDoc: (...args: unknown[]) => mockGetDoc(...args),
   setDoc: (...args: unknown[]) => mockSetDoc(...args),
   getDocs: (...args: unknown[]) => mockGetDocs(...args),
   onSnapshot: vi.fn(),
@@ -30,7 +32,9 @@ describe('userService', () => {
     vi.clearAllMocks();
   });
 
-  it('upsertPublicProfile writes public fields and strictly strips email', async () => {
+  it('upsertPublicProfile writes createdAt only on new profile and strips email', async () => {
+    mockGetDoc.mockResolvedValueOnce({ exists: () => false });
+
     await upsertPublicProfile({
       uid: 'u1',
       displayName: '  Alice Smith ',
@@ -50,6 +54,25 @@ describe('userService', () => {
     });
     expect('email' in payload).toBe(false);
     expect(options).toEqual({ merge: true });
+  });
+
+  it('upsertPublicProfile does not overwrite createdAt for existing profile', async () => {
+    mockGetDoc.mockResolvedValueOnce({ exists: () => true });
+
+    await upsertPublicProfile({
+      uid: 'u1',
+      displayName: 'Alice Updated',
+      photoURL: 'https://example.com/a.png',
+    });
+
+    const [, payload] = mockSetDoc.mock.calls[0];
+    expect(payload).toEqual({
+      uid: 'u1',
+      displayName: 'Alice Updated',
+      displayNameLower: 'alice updated',
+      photoURL: 'https://example.com/a.png',
+    });
+    expect('createdAt' in payload).toBe(false);
   });
 
   it('searchUsersByName excludes current user and omits email', async () => {

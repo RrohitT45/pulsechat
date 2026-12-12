@@ -2,6 +2,7 @@ import {
   collection,
   doc,
   endAt,
+  getDoc,
   getDocs,
   limit,
   onSnapshot,
@@ -46,19 +47,21 @@ export async function upsertPublicProfile(user: {
   if (!db) return;
   const trimmedName = user.displayName.trim() || 'User';
   const userRef = doc(db, 'users', user.uid);
+  const existing = await getDoc(userRef);
+
+  const payload: Record<string, unknown> = {
+    uid: user.uid,
+    displayName: trimmedName,
+    displayNameLower: trimmedName.toLowerCase(),
+    photoURL: user.photoURL ?? null,
+  };
+
+  if (!existing.exists()) {
+    payload.createdAt = serverTimestamp();
+  }
 
   // Never store email on public /users documents
-  await setDoc(
-    userRef,
-    {
-      uid: user.uid,
-      displayName: trimmedName,
-      displayNameLower: trimmedName.toLowerCase(),
-      photoURL: user.photoURL ?? null,
-      createdAt: serverTimestamp(),
-    },
-    { merge: true }
-  );
+  await setDoc(userRef, payload, { merge: true });
 }
 
 export async function searchUsersByName(
@@ -86,7 +89,8 @@ export async function searchUsersByName(
 
 export function subscribeToUserProfile(
   uid: string,
-  onChange: (profile: UserProfile | null) => void
+  onChange: (profile: UserProfile | null) => void,
+  onError?: (error: Error) => void
 ): Unsubscribe {
   if (!db || !uid) {
     onChange(null);
@@ -94,11 +98,17 @@ export function subscribeToUserProfile(
   }
 
   const userRef = doc(db, 'users', uid);
-  return onSnapshot(userRef, (snap) => {
-    if (!snap.exists()) {
-      onChange(null);
-      return;
+  return onSnapshot(
+    userRef,
+    (snap) => {
+      if (!snap.exists()) {
+        onChange(null);
+        return;
+      }
+      onChange(mapDocToProfile(snap.data() as Record<string, unknown>));
+    },
+    (error) => {
+      onError?.(error);
     }
-    onChange(mapDocToProfile(snap.data() as Record<string, unknown>));
-  });
+  );
 }

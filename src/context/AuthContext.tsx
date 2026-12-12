@@ -41,6 +41,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(Boolean(auth));
   const typingCleanupRef = useRef<(() => Promise<void>) | null>(null);
+  const signingUpRef = useRef(false);
 
   const registerActiveTypingCleanup = useCallback(
     (fn: (() => Promise<void>) | null) => {
@@ -55,11 +56,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    let stopPresence: (() => void) | null = null;
-
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
-      stopPresence?.();
-      stopPresence = null;
+      // Defer exposing user state during email/password signup until displayName and
+      // public profile have finished writing so /signup doesn't redirect prematurely.
+      if (signingUpRef.current) return;
 
       setUser(nextUser);
       setLoading(false);
@@ -70,28 +70,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           uid: nextUser.uid,
           displayName: fallbackName,
           photoURL: nextUser.photoURL,
-        });
-        stopPresence = initUserPresence(nextUser.uid);
+        }).catch(() => {});
       }
     });
 
     return () => {
-      stopPresence?.();
       unsubscribe();
     };
   }, []);
 
+  useEffect(() => {
+    if (!user?.uid) return;
+    return initUserPresence(user.uid);
+  }, [user?.uid]);
+
   const signup = async (name: string, email: string, password: string) => {
     if (!auth) throw new Error('Firebase is not configured.');
     const trimmedName = name.trim();
-    const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-    await updateProfile(cred.user, { displayName: trimmedName });
-    await upsertPublicProfile({
-      uid: cred.user.uid,
-      displayName: trimmedName,
-      photoURL: cred.user.photoURL,
-    });
-    setUser({ ...cred.user, displayName: trimmedName } as User);
+    signingUpRef.current = true;
+    try {
+      const cred = await createUserWithEmailAndPassword(
+        auth,
+        email.trim(),
+        password
+      );
+      await updateProfile(cred.user, { displayName: trimmedName });
+      await cred.user.reload().catch(() => {});
+      await upsertPublicProfile({
+        uid: cred.user.uid,
+        displayName: trimmedName,
+        photoURL: cred.user.photoURL,
+      });
+      setUser(auth.currentUser ?? cred.user);
+      setLoading(false);
+    } finally {
+      signingUpRef.current = false;
+    }
   };
 
   const login = async (email: string, password: string) => {

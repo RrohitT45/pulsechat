@@ -1,11 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const mockGetDoc = vi.fn();
-const mockSetDoc = vi.fn();
-const mockUpdateDoc = vi.fn();
+const mockTxGet = vi.fn();
+const mockTxSet = vi.fn();
+const mockTxUpdate = vi.fn();
+const mockRunTransaction = vi.fn(
+  async (_db: unknown, fn: (tx: { get: typeof mockTxGet; set: typeof mockTxSet; update: typeof mockTxUpdate }) => Promise<void>) => {
+    await fn({ get: mockTxGet, set: mockTxSet, update: mockTxUpdate });
+  }
+);
 const mockAddDoc = vi.fn();
 const mockBatchUpdate = vi.fn();
 const mockBatchCommit = vi.fn();
+const mockOnSnapshot = vi.fn((..._args: unknown[]) => () => {});
 
 vi.mock('../lib/firebase', () => ({
   db: { __mock: true },
@@ -18,9 +24,8 @@ vi.mock('firebase/firestore', () => ({
   doc: vi.fn((_db: unknown, ...segments: string[]) => ({
     path: segments.join('/'),
   })),
-  getDoc: (...args: unknown[]) => mockGetDoc(...args),
-  setDoc: (...args: unknown[]) => mockSetDoc(...args),
-  updateDoc: (...args: unknown[]) => mockUpdateDoc(...args),
+  runTransaction: (...args: unknown[]) =>
+    mockRunTransaction(args[0], args[1] as never),
   addDoc: (...args: unknown[]) => mockAddDoc(...args),
   writeBatch: vi.fn(() => ({
     update: (...args: unknown[]) => mockBatchUpdate(...args),
@@ -29,30 +34,44 @@ vi.mock('firebase/firestore', () => ({
   query: vi.fn(),
   where: vi.fn(),
   orderBy: vi.fn(),
-  onSnapshot: vi.fn(),
+  onSnapshot: (...args: unknown[]) => mockOnSnapshot(...args),
   serverTimestamp: vi.fn(() => 'SERVER_TS'),
   increment: vi.fn((n: number) => ({ __increment: n })),
 }));
 
-import { sendMessage, markMessagesAsRead } from './chatService';
+import {
+  sendMessage,
+  markMessagesAsRead,
+  subscribeToMessages,
+  subscribeToUserChats,
+} from './chatService';
 
 describe('chatService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('sendMessage ignores blank text', async () => {
+  it('sendMessage ignores blank text and rejects > 4000 char messages', async () => {
     await sendMessage({ senderId: 'u2', recipientId: 'u1', text: '   ' });
-    expect(mockGetDoc).not.toHaveBeenCalled();
-    expect(mockAddDoc).not.toHaveBeenCalled();
+    expect(mockRunTransaction).not.toHaveBeenCalled();
+
+    await expect(
+      sendMessage({
+        senderId: 'u2',
+        recipientId: 'u1',
+        text: 'a'.repeat(4001),
+      })
+    ).rejects.toThrow(/4000/);
+    expect(mockRunTransaction).not.toHaveBeenCalled();
   });
 
-  it('sendMessage creates new chat doc with sorted participants before adding message', async () => {
-    mockGetDoc.mockResolvedValueOnce({ exists: () => false });
+  it('sendMessage atomically creates new chat doc via transaction before adding message', async () => {
+    mockTxGet.mockResolvedValueOnce({ exists: () => false });
 
     await sendMessage({ senderId: 'u2', recipientId: 'u1', text: ' Hello! ' });
 
-    expect(mockSetDoc).toHaveBeenCalledWith(
+    expect(mockRunTransaction).toHaveBeenCalledTimes(1);
+    expect(mockTxSet).toHaveBeenCalledWith(
       { path: 'chats/u1_u2' },
       {
         participants: ['u1', 'u2'],
@@ -76,12 +95,12 @@ describe('chatService', () => {
     );
   });
 
-  it('sendMessage updates existing chat doc and increments recipient unread count', async () => {
-    mockGetDoc.mockResolvedValueOnce({ exists: () => true });
+  it('sendMessage updates existing chat doc via transaction and increments recipient unread count', async () => {
+    mockTxGet.mockResolvedValueOnce({ exists: () => true });
 
     await sendMessage({ senderId: 'u1', recipientId: 'u2', text: 'Ping' });
 
-    expect(mockUpdateDoc).toHaveBeenCalledWith(
+    expect(mockTxUpdate).toHaveBeenCalledWith(
       { path: 'chats/u1_u2' },
       {
         lastMessage: 'Ping',
@@ -91,6 +110,15 @@ describe('chatService', () => {
       }
     );
     expect(mockAddDoc).toHaveBeenCalledTimes(1);
+  });
+
+  it('attaches error handlers to Firestore onSnapshot subscriptions', () => {
+    subscribeToUserChats('u1', vi.fn());
+    subscribeToMessages('u1_u2', vi.fn());
+
+    expect(mockOnSnapshot).toHaveBeenCalledTimes(2);
+    expect(typeof mockOnSnapshot.mock.calls[0]?.[2]).toBe('function');
+    expect(typeof mockOnSnapshot.mock.calls[1]?.[2]).toBe('function');
   });
 
   it('markMessagesAsRead updates only unread incoming messages and resets own unread count', async () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { Avatar } from './Avatar';
 
 describe('Avatar', () => {
@@ -8,16 +8,27 @@ describe('Avatar', () => {
     expect(screen.getByText('AJ')).toBeInTheDocument();
   });
 
-  it('renders image when photoURL is provided', () => {
-    render(
+  it('renders image when photoURL is provided and resets error state when photoURL changes', () => {
+    const { rerender } = render(
       <Avatar
         uid="user-1"
         name="Alice Johnson"
-        photoURL="https://example.com/alice.jpg"
+        photoURL="https://example.com/broken.jpg"
       />
     );
-    const img = screen.getByRole('img', { name: 'Alice Johnson' });
-    expect(img).toHaveAttribute('src', 'https://example.com/alice.jpg');
+    const brokenImg = screen.getByRole('img', { name: 'Alice Johnson' });
+    fireEvent.error(brokenImg);
+    expect(screen.getByText('AJ')).toBeInTheDocument();
+
+    rerender(
+      <Avatar
+        uid="user-2"
+        name="Bob Smith"
+        photoURL="https://example.com/bob.jpg"
+      />
+    );
+    const bobImg = screen.getByRole('img', { name: 'Bob Smith' });
+    expect(bobImg).toHaveAttribute('src', 'https://example.com/bob.jpg');
   });
 
   it('renders online indicator dot only when isOnline is true', () => {

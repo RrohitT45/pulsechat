@@ -65,6 +65,7 @@ export function ChatPage() {
         }`}
       >
         <ChatWindow
+          key={activeChatId ?? 'empty'}
           myUid={myUid}
           chatId={activeChatId}
           peerUid={activePeerUid}

@@ -17,8 +17,18 @@ service cloud.firestore {
 
     // 1:1 chats with deterministic minUid_maxUid IDs
     match /chats/{chatId} {
-      allow read: if request.auth != null
+      allow list: if request.auth != null
         && request.auth.uid in resource.data.participants;
+
+      allow get: if request.auth != null
+        && (
+          resource == null
+            ? (
+                chatId.matches('^' + request.auth.uid + '_[^_]+$')
+                || chatId.matches('^[^_]+_' + request.auth.uid + '$')
+              )
+            : request.auth.uid in resource.data.participants
+        );
 
       allow create: if request.auth != null
         && request.resource.data.participants is list
@@ -36,6 +46,7 @@ service cloud.firestore {
       match /messages/{messageId} {
         function isParticipant() {
           return request.auth != null
+            && exists(/databases/$(database)/documents/chats/$(chatId))
             && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants;
         }
 
