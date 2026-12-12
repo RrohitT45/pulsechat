@@ -7,13 +7,13 @@ A clean, modern, WhatsApp Web–style real-time chat application built with **Re
 - **Authentication:** Email/password sign up & login, **Continue with Google**, forgot password reset email, persistent session across refreshes, and clean logout.
 - **Protected Routes:** Only signed-in users can open the chat screen.
 - **Real-Time 1:1 Messaging:** Instant message delivery via Firestore `onSnapshot` listeners, plus sender **edit** and **soft-delete** (*"This message was deleted"*).
-- **Images & Files:** Send images (inline preview) and files (download card) up to 10 MB via Firebase Storage.
-- **User Profile & About:** Edit your display name, **About** bio, and profile picture; view peers' About info in Contact Info.
+- **Images & Files (100% Free Spark Plan):** Send compressed images (inline preview + lightbox) and files up to 700 KB (download card) directly via Firestore — no Firebase Storage or Blaze billing plan required.
+- **User Profile & About:** Edit your display name, **About** bio, and compressed profile picture; view peers' About info in Contact Info.
 - **Online Presence & Typing Indicators:** Live `Online`, `Last seen ...`, and `typing...` status powered by Firebase Realtime Database (`onDisconnect()`).
 - **Sent & Read Ticks + Unread Badges:** Single check (`✓`) on send, blue double check (`✓✓`) when read by the recipient, and per-chat unread count badges in the sidebar.
 - **User Search & Privacy:** Search other users by display name without ever exposing email addresses in public `/users` profiles or UI.
 - **Emoji Picker, Responsive Layout & Theme:** Built-in emoji picker, mobile list-first -> full-screen chat navigation, desktop split view, and persisted dark/light mode.
-- **Security Rules:** Included `firestore.rules`, `database.rules.json`, and `storage.rules` enforce participant-only chat/file access and prevent sender spoofing or email leaks.
+- **Security Rules:** Included `firestore.rules` and `database.rules.json` enforce participant-only chat access and prevent sender spoofing or email leaks.
 
 ---
 
@@ -40,11 +40,11 @@ A clean, modern, WhatsApp Web–style real-time chat application built with **Re
 2. Choose a region close to you and start in **Production mode** (we will apply `firestore.rules` right below).
 3. No manual composite indexes are required — chat lists and user searches use single-field queries.
 
-### 5. Create Realtime Database & Firebase Storage
+### 5. Create Realtime Database (Free Spark Plan)
 1. Go to **Build -> Realtime Database -> Create Database**.
 2. Choose a region and start in **Locked mode**.
 3. Copy the database URL shown at the top of the Data tab (e.g., `https://your-project-default-rtdb.firebaseio.com`) — this is your `VITE_FIREBASE_DATABASE_URL`.
-4. Go to **Build -> Storage -> Get started** to enable Firebase Storage (used for profile pictures up to 5 MB and chat images/files up to 10 MB).
+4. *(No Firebase Storage or Blaze billing plan is required — profile photos and chat attachments are compressed and encoded directly in Firestore.)*
 
 ### 6. Apply Security Rules
 You can apply the rules either in the Firebase Console UI or via the Firebase CLI:
@@ -52,14 +52,13 @@ You can apply the rules either in the Firebase Console UI or via the Firebase CL
 **Option A — Firebase Console (No CLI needed):**
 1. Open **Firestore Database -> Rules**, paste the contents of [`firestore.rules`](./firestore.rules), and click **Publish**.
 2. Open **Realtime Database -> Rules**, paste the contents of [`database.rules.json`](./database.rules.json), and click **Publish**.
-3. Open **Storage -> Rules**, paste the contents of [`storage.rules`](./storage.rules), and click **Publish**.
 
 **Option B — Firebase CLI:**
 ```bash
 npm install -g firebase-tools
 firebase login
-firebase init firestore database storage   # point to firestore.rules, database.rules.json, storage.rules
-firebase deploy --only firestore:rules,database,storage
+firebase init firestore database   # point to firestore.rules and database.rules.json
+firebase deploy --only firestore:rules,database
 ```
 
 ### 7. Configure `.env`

@@ -1,14 +1,10 @@
-import {
-  deleteObject,
-  getDownloadURL,
-  ref,
-  uploadBytes,
-} from 'firebase/storage';
-import { storage } from '../lib/firebase';
 import type { MessageAttachment } from '../types/chat';
 
-export const AVATAR_MAX_BYTES = 5 * 1024 * 1024;
-export const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
+export const AVATAR_MAX_RAW_BYTES = 10 * 1024 * 1024;
+export const AVATAR_MAX_DATA_URL_LENGTH = 280_000;
+export const ATTACHMENT_MAX_BYTES = 700 * 1024;
+export const IMAGE_RAW_MAX_BYTES = 10 * 1024 * 1024;
+export const ATTACHMENT_MAX_DATA_URL_LENGTH = 940_000;
 
 export function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -17,61 +13,129 @@ export function formatFileSize(bytes: number): string {
   return `${(kb / 1024).toFixed(1)} MB`;
 }
 
-function sanitizeFileName(name: string): string {
-  return name.replace(/[^a-zA-Z0-9._-]/g, '_');
+function fileToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+      } else {
+        reject(new Error('Failed to read file.'));
+      }
+    };
+    reader.onerror = () => reject(new Error('Failed to read file.'));
+    reader.readAsDataURL(file);
+  });
 }
 
-export async function uploadAvatar(uid: string, file: File): Promise<string> {
-  if (!storage) throw new Error('Firebase Storage is not configured.');
+async function compressImageToDataUrl(
+  file: File,
+  maxDimension: number,
+  quality: number
+): Promise<string> {
+  if (
+    typeof document === 'undefined' ||
+    file.type === 'image/svg+xml' ||
+    file.type === 'image/gif'
+  ) {
+    return fileToDataUrl(file);
+  }
+
+  const probeCanvas = document.createElement('canvas');
+  const probeCtx = probeCanvas.getContext?.('2d');
+  if (!probeCtx) {
+    return fileToDataUrl(file);
+  }
+
+  const rawUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Invalid image file.'));
+      el.src = rawUrl;
+    });
+
+    const scale = Math.min(
+      1,
+      maxDimension / Math.max(img.width || 1, img.height || 1)
+    );
+    const width = Math.max(1, Math.round(img.width * scale));
+    const height = Math.max(1, Math.round(img.height * scale));
+
+    probeCanvas.width = width;
+    probeCanvas.height = height;
+    probeCtx.drawImage(img, 0, 0, width, height);
+
+    const compressed = probeCanvas.toDataURL('image/jpeg', quality);
+    return compressed;
+  } finally {
+    URL.revokeObjectURL(rawUrl);
+  }
+}
+
+export async function uploadAvatar(_uid: string, file: File): Promise<string> {
   if (!file.type.startsWith('image/')) {
     throw new Error('Please choose an image file for your profile picture.');
   }
-  if (file.size > AVATAR_MAX_BYTES) {
-    throw new Error('Profile picture must be 5 MB or smaller.');
+  if (file.size <= 0) {
+    throw new Error('Cannot use an empty image file.');
+  }
+  if (file.size > AVATAR_MAX_RAW_BYTES) {
+    throw new Error('Profile picture must be 10 MB or smaller.');
   }
 
-  const avatarRef = ref(storage, `avatars/${uid}/avatar`);
-  await uploadBytes(avatarRef, file, { contentType: file.type });
-  return getDownloadURL(avatarRef);
+  const dataUrl = await compressImageToDataUrl(file, 256, 0.8);
+  if (dataUrl.length > AVATAR_MAX_DATA_URL_LENGTH) {
+    throw new Error('Compressed profile picture is too large. Try a smaller image.');
+  }
+  return dataUrl;
 }
 
 export async function uploadChatAttachment(
-  chatId: string,
-  senderId: string,
+  _chatId: string,
+  _senderId: string,
   file: File
 ): Promise<MessageAttachment> {
-  if (!storage) throw new Error('Firebase Storage is not configured.');
   if (file.size <= 0) {
     throw new Error('Cannot send an empty file.');
   }
-  if (file.size > ATTACHMENT_MAX_BYTES) {
-    throw new Error('Attachment must be 10 MB or smaller.');
+
+  const isImage = file.type.startsWith('image/');
+
+  if (!isImage && file.size > ATTACHMENT_MAX_BYTES) {
+    throw new Error(
+      'Files must be 700 KB or smaller on the free Spark plan.'
+    );
+  }
+  if (isImage && file.size > IMAGE_RAW_MAX_BYTES) {
+    throw new Error('Image must be 10 MB or smaller.');
   }
 
-  const safeName = sanitizeFileName(file.name || 'file');
-  const storagePath = `chats/${chatId}/${senderId}_${Date.now()}_${safeName}`;
-  const fileRef = ref(storage, storagePath);
+  let dataUrl = isImage
+    ? await compressImageToDataUrl(file, 1200, 0.82)
+    : await fileToDataUrl(file);
 
-  await uploadBytes(fileRef, file, {
-    contentType: file.type || 'application/octet-stream',
-  });
-  const url = await getDownloadURL(fileRef);
+  if (isImage && dataUrl.length > ATTACHMENT_MAX_DATA_URL_LENGTH) {
+    dataUrl = await compressImageToDataUrl(file, 800, 0.65);
+  }
+
+  if (dataUrl.length > ATTACHMENT_MAX_DATA_URL_LENGTH) {
+    throw new Error(
+      'Attachment is too large for Firestore (max ~700 KB after compression).'
+    );
+  }
 
   return {
-    url,
+    url: dataUrl,
     name: file.name || 'file',
     size: file.size,
     mimeType: file.type || 'application/octet-stream',
-    kind: file.type.startsWith('image/') ? 'image' : 'file',
-    storagePath,
+    kind: isImage ? 'image' : 'file',
+    storagePath: '',
   };
 }
 
-export async function deleteStorageObject(storagePath: string): Promise<void> {
-  if (!storage || !storagePath) return;
-  try {
-    await deleteObject(ref(storage, storagePath));
-  } catch {
-    // Best-effort cleanup; ignore missing or already-removed files
-  }
+export async function deleteStorageObject(_storagePath: string): Promise<void> {
+  // No external Storage bucket used on Spark free plan
 }

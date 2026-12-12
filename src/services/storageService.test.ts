@@ -1,84 +1,61 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-
-const mockRef = vi.fn((_storage: unknown, path: string) => ({ fullPath: path }));
-const mockUploadBytes = vi.fn();
-const mockGetDownloadURL = vi.fn();
-const mockDeleteObject = vi.fn();
-
-vi.mock('../lib/firebase', () => ({
-  storage: { __mock: true },
-}));
-
-vi.mock('firebase/storage', () => ({
-  ref: (s: unknown, p: string) => mockRef(s, p),
-  uploadBytes: (...args: unknown[]) => mockUploadBytes(...args),
-  getDownloadURL: (...args: unknown[]) => mockGetDownloadURL(...args),
-  deleteObject: (...args: unknown[]) => mockDeleteObject(...args),
-}));
-
+import { describe, it, expect } from 'vitest';
 import {
-  AVATAR_MAX_BYTES,
+  AVATAR_MAX_RAW_BYTES,
   ATTACHMENT_MAX_BYTES,
   formatFileSize,
   uploadAvatar,
   uploadChatAttachment,
-  deleteStorageObject,
 } from './storageService';
 
-describe('storageService', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mockUploadBytes.mockResolvedValue({ ref: { fullPath: 'uploaded' } });
-    mockGetDownloadURL.mockResolvedValue('https://cdn.example.com/file');
-    mockDeleteObject.mockResolvedValue(undefined);
-  });
-
+describe('storageService (Spark free Firestore data-URL mode)', () => {
   it('formats byte sizes cleanly', () => {
     expect(formatFileSize(512)).toBe('512 B');
     expect(formatFileSize(1536)).toBe('1.5 KB');
     expect(formatFileSize(2.5 * 1024 * 1024)).toBe('2.5 MB');
   });
 
-  it('uploadAvatar validates image mime type and 5 MB size limit', async () => {
+  it('uploadAvatar validates image type/size and returns a data URL without Firebase Storage', async () => {
     const pdf = new File(['abc'], 'doc.pdf', { type: 'application/pdf' });
     await expect(uploadAvatar('u1', pdf)).rejects.toThrow(/image/i);
 
-    const bigImg = new File(['x'], 'big.png', { type: 'image/png' });
-    Object.defineProperty(bigImg, 'size', { value: AVATAR_MAX_BYTES + 1 });
-    await expect(uploadAvatar('u1', bigImg)).rejects.toThrow(/5 MB/i);
+    const emptyImg = new File([], 'empty.png', { type: 'image/png' });
+    await expect(uploadAvatar('u1', emptyImg)).rejects.toThrow(/empty/i);
 
-    const okImg = new File(['img'], 'pic.png', { type: 'image/png' });
-    const url = await uploadAvatar('u1', okImg);
-    expect(url).toBe('https://cdn.example.com/file');
-    expect(mockRef).toHaveBeenCalledWith(
-      { __mock: true },
-      'avatars/u1/avatar'
-    );
+    const hugeImg = new File(['x'], 'huge.png', { type: 'image/png' });
+    Object.defineProperty(hugeImg, 'size', { value: AVATAR_MAX_RAW_BYTES + 1 });
+    await expect(uploadAvatar('u1', hugeImg)).rejects.toThrow(/10 MB/i);
+
+    const okImg = new File(['hello-img'], 'pic.png', { type: 'image/png' });
+    const dataUrl = await uploadAvatar('u1', okImg);
+    expect(dataUrl.startsWith('data:image/png;base64,')).toBe(true);
   });
 
-  it('uploadChatAttachment validates 10 MB limit and classifies image vs file', async () => {
-    const huge = new File(['x'], 'movie.mp4', { type: 'video/mp4' });
-    Object.defineProperty(huge, 'size', { value: ATTACHMENT_MAX_BYTES + 1 });
+  it('uploadChatAttachment validates 700 KB limit for files and encodes image/file as data URL', async () => {
+    const emptyFile = new File([], 'empty.txt', { type: 'text/plain' });
     await expect(
-      uploadChatAttachment('u1_u2', 'u1', huge)
-    ).rejects.toThrow(/10 MB/i);
+      uploadChatAttachment('u1_u2', 'u1', emptyFile)
+    ).rejects.toThrow(/empty/i);
 
-    const photo = new File(['imgdata'], 'my photo?.png', { type: 'image/png' });
+    const bigFile = new File(['x'], 'big.pdf', { type: 'application/pdf' });
+    Object.defineProperty(bigFile, 'size', { value: ATTACHMENT_MAX_BYTES + 1 });
+    await expect(
+      uploadChatAttachment('u1_u2', 'u1', bigFile)
+    ).rejects.toThrow(/700 KB/i);
+
+    const photo = new File(['imgdata'], 'photo.png', { type: 'image/png' });
     const imgAttachment = await uploadChatAttachment('u1_u2', 'u1', photo);
     expect(imgAttachment.kind).toBe('image');
-    expect(imgAttachment.name).toBe('my photo?.png');
-    expect(imgAttachment.storagePath).toMatch(
-      /^chats\/u1_u2\/u1_\d+_my_photo_\.png$/
-    );
+    expect(imgAttachment.name).toBe('photo.png');
+    expect(imgAttachment.url.startsWith('data:image/png;base64,')).toBe(true);
+    expect(imgAttachment.storagePath).toBe('');
 
-    const docFile = new File(['pdf'], 'notes.pdf', { type: 'application/pdf' });
+    const docFile = new File(['pdf-bytes'], 'notes.pdf', {
+      type: 'application/pdf',
+    });
     const fileAttachment = await uploadChatAttachment('u1_u2', 'u1', docFile);
     expect(fileAttachment.kind).toBe('file');
-  });
-
-  it('deleteStorageObject ignores storage errors best-effort', async () => {
-    mockDeleteObject.mockRejectedValueOnce(new Error('not found'));
-    await expect(deleteStorageObject('chats/u1_u2/file')).resolves.toBeUndefined();
-    expect(mockDeleteObject).toHaveBeenCalledTimes(1);
+    expect(fileAttachment.url.startsWith('data:application/pdf;base64,')).toBe(
+      true
+    );
   });
 });

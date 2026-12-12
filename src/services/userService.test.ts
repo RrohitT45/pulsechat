@@ -47,7 +47,7 @@ describe('userService', () => {
     mockSetDoc.mockResolvedValue(undefined);
   });
 
-  it('upsertPublicProfile writes createdAt only on new profile and strips email', async () => {
+  it('upsertPublicProfile creates profile on first sign-in and strips email', async () => {
     mockGetDoc.mockResolvedValueOnce({ exists: () => false });
 
     await upsertPublicProfile({
@@ -71,26 +71,19 @@ describe('userService', () => {
     expect(options).toEqual({ merge: true });
   });
 
-  it('upsertPublicProfile does not overwrite createdAt for existing profile', async () => {
+  it('upsertPublicProfile preserves customized existing profile on refresh', async () => {
     mockGetDoc.mockResolvedValueOnce({ exists: () => true });
 
     await upsertPublicProfile({
       uid: 'u1',
-      displayName: 'Alice Updated',
-      photoURL: 'https://example.com/a.png',
+      displayName: 'Auth Fallback',
+      photoURL: null,
     });
 
-    const [, payload] = mockSetDoc.mock.calls[0];
-    expect(payload).toEqual({
-      uid: 'u1',
-      displayName: 'Alice Updated',
-      displayNameLower: 'alice updated',
-      photoURL: 'https://example.com/a.png',
-    });
-    expect('createdAt' in payload).toBe(false);
+    expect(mockSetDoc).not.toHaveBeenCalled();
   });
 
-  it('updateUserProfileDetails validates name/about and updates Auth and Firestore without email', async () => {
+  it('updateUserProfileDetails saves data-URL avatar to Firestore without sending data URL to Auth updateProfile', async () => {
     await expect(
       updateUserProfileDetails({ uid: 'u1', displayName: 'A', about: 'hi' })
     ).rejects.toThrow(/2 characters/i);
@@ -108,15 +101,12 @@ describe('userService', () => {
       uid: 'u1',
       displayName: '  Alice Wonder ',
       about: ' Building cool things ',
-      photoURL: 'https://cdn.example.com/avatar.png',
+      photoURL: 'data:image/jpeg;base64,/9j/abc',
     });
 
     expect(mockUpdateProfile).toHaveBeenCalledWith(
       { uid: 'u1' },
-      {
-        displayName: 'Alice Wonder',
-        photoURL: 'https://cdn.example.com/avatar.png',
-      }
+      { displayName: 'Alice Wonder' }
     );
     const [, payload] = mockSetDoc.mock.calls[0];
     expect(payload).toEqual({
@@ -124,11 +114,11 @@ describe('userService', () => {
       displayName: 'Alice Wonder',
       displayNameLower: 'alice wonder',
       about: 'Building cool things',
-      photoURL: 'https://cdn.example.com/avatar.png',
+      photoURL: 'data:image/jpeg;base64,/9j/abc',
     });
   });
 
-  it('updateUserProfileDetails passes empty string to Auth updateProfile when clearing photoURL while saving null to Firestore', async () => {
+  it('updateUserProfileDetails passes empty string to Auth updateProfile when clearing photoURL', async () => {
     mockGetDoc.mockResolvedValueOnce({ exists: () => true });
     await updateUserProfileDetails({
       uid: 'u1',

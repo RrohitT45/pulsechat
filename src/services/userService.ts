@@ -49,23 +49,28 @@ export async function upsertPublicProfile(user: {
   photoURL?: string | null;
 }): Promise<void> {
   if (!db) return;
-  const trimmedName = user.displayName.trim() || 'User';
   const userRef = doc(db, 'users', user.uid);
   const existing = await getDoc(userRef);
 
-  const payload: Record<string, unknown> = {
-    uid: user.uid,
-    displayName: trimmedName,
-    displayNameLower: trimmedName.toLowerCase(),
-    photoURL: user.photoURL ?? null,
-  };
-
-  if (!existing.exists()) {
-    payload.createdAt = serverTimestamp();
+  // Preserve customized displayName, about, and photoURL on subsequent refreshes/logins
+  if (existing.exists()) {
+    return;
   }
 
+  const trimmedName = user.displayName.trim() || 'User';
+
   // Never store email on public /users documents
-  await setDoc(userRef, payload, { merge: true });
+  await setDoc(
+    userRef,
+    {
+      uid: user.uid,
+      displayName: trimmedName,
+      displayNameLower: trimmedName.toLowerCase(),
+      photoURL: user.photoURL ?? null,
+      createdAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
 }
 
 export async function updateUserProfileDetails(params: {
@@ -85,11 +90,14 @@ export async function updateUserProfileDetails(params: {
   }
 
   if (auth?.currentUser && auth.currentUser.uid === params.uid) {
-    // Firebase Auth REST API rejects JSON null for photoUrl; '' clears it and normalizes to null on User.photoURL
-    await updateProfile(auth.currentUser, {
+    // Firebase Auth photoUrl rejects data: URLs (>2KB) and JSON null; store data-URL avatars in Firestore only
+    const authPayload: { displayName: string; photoURL?: string } = {
       displayName: trimmedName,
-      photoURL: params.photoURL || '',
-    });
+    };
+    if (!params.photoURL || !params.photoURL.startsWith('data:')) {
+      authPayload.photoURL = params.photoURL || '';
+    }
+    await updateProfile(auth.currentUser, authPayload);
   }
 
   if (!db) return;

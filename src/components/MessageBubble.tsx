@@ -39,6 +39,7 @@ export function MessageBubble({
   const [isEditing, setIsEditing] = useState(false);
   const [editText, setEditText] = useState(message.text);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
 
@@ -198,26 +199,30 @@ export function MessageBubble({
           }`}
         >
           {attachment && attachment.kind === 'image' && (
-            <a
-              href={attachment.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mb-1.5 block overflow-hidden rounded-xl"
+            <button
+              type="button"
+              onClick={() => setLightboxOpen(true)}
+              className="mb-1.5 block w-full overflow-hidden rounded-xl text-left"
+              aria-label={`View ${attachment.name}`}
             >
               <img
                 src={attachment.url}
                 alt={attachment.name}
                 className="max-h-64 w-full rounded-xl object-cover transition hover:opacity-95"
               />
-            </a>
+            </button>
           )}
 
           {attachment && attachment.kind === 'file' && (
             <a
               href={attachment.url}
-              target="_blank"
-              rel="noopener noreferrer"
               download={attachment.name}
+              target={attachment.url.startsWith('data:') ? undefined : '_blank'}
+              rel={
+                attachment.url.startsWith('data:')
+                  ? undefined
+                  : 'noopener noreferrer'
+              }
               className={`mb-1.5 flex items-center gap-2.5 rounded-xl px-3 py-2 transition ${
                 isMine
                   ? 'bg-emerald-700/70 hover:bg-emerald-800/70'
@@ -310,6 +315,45 @@ export function MessageBubble({
           </div>
         </div>
       </div>
+
+      {lightboxOpen && attachment && attachment.kind === 'image' && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={attachment.name}
+          onClick={() => setLightboxOpen(false)}
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-950/85 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative flex max-h-[90vh] max-w-3xl flex-col items-center gap-3"
+          >
+            <img
+              src={attachment.url}
+              alt={attachment.name}
+              className="max-h-[78vh] rounded-xl object-contain shadow-2xl"
+            />
+            <div className="flex items-center gap-3">
+              <a
+                href={attachment.url}
+                download={attachment.name}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Download
+              </a>
+              <button
+                type="button"
+                onClick={() => setLightboxOpen(false)}
+                className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-slate-700"
+              >
+                <X className="h-3.5 w-3.5" />
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

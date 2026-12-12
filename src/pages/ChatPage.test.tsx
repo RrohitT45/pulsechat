@@ -39,7 +39,8 @@ vi.mock('../services/chatService', () => ({
 }));
 
 vi.mock('../services/storageService', () => ({
-  ATTACHMENT_MAX_BYTES: 10 * 1024 * 1024,
+  ATTACHMENT_MAX_BYTES: 700 * 1024,
+  IMAGE_RAW_MAX_BYTES: 10 * 1024 * 1024,
   formatFileSize: (b: number) => `${b} B`,
   uploadChatAttachment: (...args: unknown[]) =>
     mockUploadChatAttachment(...args),

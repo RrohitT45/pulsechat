@@ -13,6 +13,7 @@ import { MAX_MESSAGE_LENGTH } from '../services/chatService';
 import { setTypingStatus } from '../services/presenceService';
 import {
   ATTACHMENT_MAX_BYTES,
+  IMAGE_RAW_MAX_BYTES,
   formatFileSize,
   uploadChatAttachment,
 } from '../services/storageService';
@@ -142,16 +143,19 @@ export function MessageInput({ chatId, myUid, onSend }: MessageInputProps) {
       setSendError('Cannot attach an empty file.');
       return;
     }
-    if (file.size > ATTACHMENT_MAX_BYTES) {
-      setSendError('Attachment must be 10 MB or smaller.');
+    const isImage = file.type.startsWith('image/');
+    if (!isImage && file.size > ATTACHMENT_MAX_BYTES) {
+      setSendError('Files must be 700 KB or smaller on the free Spark plan.');
+      return;
+    }
+    if (isImage && file.size > IMAGE_RAW_MAX_BYTES) {
+      setSendError('Image must be 10 MB or smaller.');
       return;
     }
 
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setPendingFile(file);
-    setPreviewUrl(
-      file.type.startsWith('image/') ? URL.createObjectURL(file) : null
-    );
+    setPreviewUrl(isImage ? URL.createObjectURL(file) : null);
     setSendError('');
   };
 
