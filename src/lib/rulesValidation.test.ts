@@ -1,0 +1,42 @@
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+const rootDir = resolve(__dirname, '../..');
+
+describe('Firebase security rules', () => {
+  it('database.rules.json is valid JSON and protects /status and /typing', () => {
+    const raw = readFileSync(resolve(rootDir, 'database.rules.json'), 'utf-8');
+    const parsed = JSON.parse(raw);
+
+    expect(parsed.rules['.read']).toBe(false);
+    expect(parsed.rules['.write']).toBe(false);
+    expect(parsed.rules.status['$uid']['.read']).toBe('auth != null');
+    expect(parsed.rules.status['$uid']['.write']).toBe(
+      'auth != null && auth.uid === $uid'
+    );
+    expect(parsed.rules.typing['$chatId']['.read']).toContain('auth.uid');
+    expect(parsed.rules.typing['$chatId']['$uid']['.write']).toContain(
+      'auth.uid === $uid'
+    );
+  });
+
+  it('firestore.rules enforces email privacy, sorted participant chat IDs, and sender/readAt invariants', () => {
+    const rules = readFileSync(resolve(rootDir, 'firestore.rules'), 'utf-8');
+
+    expect(rules).toContain("match /users/{userId}");
+    expect(rules).toContain("!('email' in request.resource.data)");
+    expect(rules).toContain("match /chats/{chatId}");
+    expect(rules).toContain(
+      'request.resource.data.participants[0] < request.resource.data.participants[1]'
+    );
+    expect(rules).toContain(
+      "chatId == request.resource.data.participants[0] + '_' + request.resource.data.participants[1]"
+    );
+    expect(rules).toContain("match /messages/{messageId}");
+    expect(rules).toContain('request.resource.data.senderId == request.auth.uid');
+    expect(rules).toContain(
+      "request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt'])"
+    );
+  });
+});
