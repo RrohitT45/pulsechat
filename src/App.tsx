@@ -6,6 +6,7 @@ import { ProtectedRoute } from './components/ProtectedRoute';
 import { PublicOnlyRoute } from './components/PublicOnlyRoute';
 import { LoginPage } from './pages/LoginPage';
 import { SignUpPage } from './pages/SignUpPage';
+import { ChatPage } from './pages/ChatPage';
 
 function FirebaseMissingScreen() {
   return (
@@ -58,9 +59,7 @@ export function App() {
               path="/"
               element={
                 <ProtectedRoute>
-                  <div className="p-6 text-slate-900 dark:text-white">
-                    Chat screen loading...
-                  </div>
+                  <ChatPage />
                 </ProtectedRoute>
               }
             />

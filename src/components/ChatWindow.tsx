@@ -1,0 +1,149 @@
+import { useEffect, useState } from 'react';
+import { MessageSquareText } from 'lucide-react';
+import {
+  markMessagesAsRead,
+  sendMessage,
+  subscribeToMessages,
+} from '../services/chatService';
+import {
+  subscribeToPresence,
+  subscribeToTyping,
+} from '../services/presenceService';
+import { subscribeToUserProfile } from '../services/userService';
+import type {
+  ChatMessage,
+  ChatThread,
+  PresenceStatus,
+  UserProfile,
+} from '../types/chat';
+import { ChatHeader } from './ChatHeader';
+import { MessageInput } from './MessageInput';
+import { MessageList } from './MessageList';
+
+interface ChatWindowProps {
+  myUid: string;
+  chatId: string | null;
+  peerUid: string | null;
+  initialPeer: UserProfile | null;
+  activeChat: ChatThread | null;
+  onBack: () => void;
+}
+
+export function ChatWindow({
+  myUid,
+  chatId,
+  peerUid,
+  initialPeer,
+  activeChat,
+  onBack,
+}: ChatWindowProps) {
+  const [peerProfile, setPeerProfile] = useState<UserProfile | null>(
+    initialPeer
+  );
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [presence, setPresence] = useState<PresenceStatus>({
+    state: 'offline',
+    lastChanged: null,
+  });
+  const [isPeerTyping, setIsPeerTyping] = useState(false);
+
+  useEffect(() => {
+    setPeerProfile(initialPeer);
+  }, [initialPeer, peerUid]);
+
+  useEffect(() => {
+    if (!peerUid) return;
+    return subscribeToUserProfile(peerUid, (profile) => {
+      if (profile) setPeerProfile(profile);
+    });
+  }, [peerUid]);
+
+  useEffect(() => {
+    if (!peerUid) return;
+    return subscribeToPresence(peerUid, setPresence);
+  }, [peerUid]);
+
+  useEffect(() => {
+    if (!chatId || !peerUid) {
+      setIsPeerTyping(false);
+      return;
+    }
+    return subscribeToTyping(chatId, peerUid, setIsPeerTyping);
+  }, [chatId, peerUid]);
+
+  useEffect(() => {
+    if (!chatId) {
+      setMessages([]);
+      return;
+    }
+    return subscribeToMessages(chatId, setMessages);
+  }, [chatId]);
+
+  useEffect(() => {
+    if (!chatId) return;
+
+    const unreadCount = activeChat?.unreadCounts[myUid] ?? 0;
+    const syncRead = () => {
+      if (document.visibilityState !== 'visible') return;
+      void markMessagesAsRead({
+        chatId,
+        myUid,
+        messages,
+        unreadCount,
+      });
+    };
+
+    syncRead();
+    document.addEventListener('visibilitychange', syncRead);
+    window.addEventListener('focus', syncRead);
+    return () => {
+      document.removeEventListener('visibilitychange', syncRead);
+      window.removeEventListener('focus', syncRead);
+    };
+  }, [chatId, myUid, messages, activeChat]);
+
+  if (!chatId || !peerUid) {
+    return (
+      <section className="flex h-full flex-1 flex-col items-center justify-center bg-slate-50 px-6 text-center dark:bg-slate-950">
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400">
+          <MessageSquareText className="h-8 w-8" />
+        </div>
+        <h2 className="mt-4 text-lg font-semibold text-slate-900 dark:text-white">
+          PulseChat Web
+        </h2>
+        <p className="mt-1 max-w-sm text-sm text-slate-500 dark:text-slate-400">
+          Select a conversation or search for a user to start chatting in real time.
+        </p>
+      </section>
+    );
+  }
+
+  const peerName = peerProfile?.displayName ?? 'User';
+
+  return (
+    <section className="flex h-full flex-1 flex-col bg-slate-100 dark:bg-slate-950">
+      <ChatHeader
+        peerUid={peerUid}
+        peerName={peerName}
+        peerPhotoURL={peerProfile?.photoURL ?? null}
+        presence={presence}
+        isPeerTyping={isPeerTyping}
+        onBack={onBack}
+      />
+
+      <MessageList messages={messages} myUid={myUid} />
+
+      <MessageInput
+        chatId={chatId}
+        myUid={myUid}
+        onSend={async (text) => {
+          await sendMessage({
+            senderId: myUid,
+            recipientId: peerUid,
+            text,
+          });
+        }}
+      />
+    </section>
+  );
+}

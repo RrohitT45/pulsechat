@@ -1,0 +1,81 @@
+import { useEffect, useState } from 'react';
+import { useAuth } from '../context/AuthContext';
+import { getChatId, getOtherParticipant } from '../lib/chatUtils';
+import { subscribeToUserChats } from '../services/chatService';
+import type { ChatThread, UserProfile } from '../types/chat';
+import { ChatWindow } from '../components/ChatWindow';
+import { Sidebar } from '../components/Sidebar';
+
+export function ChatPage() {
+  const { user, logout } = useAuth();
+  const [chats, setChats] = useState<ChatThread[]>([]);
+  const [activePeerUid, setActivePeerUid] = useState<string | null>(null);
+  const [activePeerProfile, setActivePeerProfile] =
+    useState<UserProfile | null>(null);
+
+  const myUid = user?.uid ?? '';
+  const myName = user?.displayName?.trim() || 'User';
+  const myPhotoURL = user?.photoURL ?? null;
+
+  useEffect(() => {
+    if (!myUid) return;
+    return subscribeToUserChats(myUid, setChats);
+  }, [myUid]);
+
+  const activeChatId =
+    myUid && activePeerUid ? getChatId(myUid, activePeerUid) : null;
+  const activeChat = chats.find((c) => c.id === activeChatId) ?? null;
+
+  const handleSelectUser = (selectedUser: UserProfile) => {
+    setActivePeerUid(selectedUser.uid);
+    setActivePeerProfile(selectedUser);
+  };
+
+  const handleSelectChat = (chat: ChatThread, peer: UserProfile | null) => {
+    const otherUid = getOtherParticipant(chat.participants, myUid);
+    if (!otherUid) return;
+    setActivePeerUid(otherUid);
+    setActivePeerProfile(peer);
+  };
+
+  return (
+    <main className="flex h-dvh w-screen overflow-hidden bg-slate-100 dark:bg-slate-950">
+      <div
+        className={`h-full shrink-0 ${
+          activeChatId
+            ? 'hidden md:flex md:w-80 lg:w-96'
+            : 'flex w-full md:w-80 lg:w-96'
+        }`}
+      >
+        <Sidebar
+          myUid={myUid}
+          myName={myName}
+          myPhotoURL={myPhotoURL}
+          chats={chats}
+          activeChatId={activeChatId}
+          onSelectUser={handleSelectUser}
+          onSelectChat={handleSelectChat}
+          onLogout={() => void logout()}
+        />
+      </div>
+
+      <div
+        className={`h-full min-w-0 flex-1 ${
+          activeChatId ? 'flex' : 'hidden md:flex'
+        }`}
+      >
+        <ChatWindow
+          myUid={myUid}
+          chatId={activeChatId}
+          peerUid={activePeerUid}
+          initialPeer={activePeerProfile}
+          activeChat={activeChat}
+          onBack={() => {
+            setActivePeerUid(null);
+            setActivePeerProfile(null);
+          }}
+        />
+      </div>
+    </main>
+  );
+}
