@@ -56,6 +56,20 @@ service cloud.firestore {
           return !('deletedAt' in resource.data) || resource.data.deletedAt == null;
         }
 
+        function validOptionalAttachment() {
+          return !('attachment' in request.resource.data)
+            || request.resource.data.attachment == null
+            || (
+              request.resource.data.attachment is map
+              && request.resource.data.attachment.url is string
+              && request.resource.data.attachment.name is string
+              && request.resource.data.attachment.size is int
+              && request.resource.data.attachment.size > 0
+              && request.resource.data.attachment.size <= 10485760
+              && request.resource.data.attachment.kind in ['image', 'file']
+            );
+        }
+
         allow read: if isParticipant();
 
         allow create: if isParticipant()
@@ -65,17 +79,10 @@ service cloud.firestore {
           && (!('editedAt' in request.resource.data) || request.resource.data.editedAt == null)
           && request.resource.data.text is string
           && request.resource.data.text.size() <= 4000
+          && validOptionalAttachment()
           && (
             request.resource.data.text.size() > 0
-            || (
-              request.resource.data.attachment is map
-              && request.resource.data.attachment.url is string
-              && request.resource.data.attachment.name is string
-              && request.resource.data.attachment.size is int
-              && request.resource.data.attachment.size > 0
-              && request.resource.data.attachment.size <= 10485760
-              && request.resource.data.attachment.kind in ['image', 'file']
-            )
+            || ('attachment' in request.resource.data && request.resource.data.attachment != null)
           );
 
         allow update: if isParticipant() && (

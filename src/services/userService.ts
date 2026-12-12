@@ -85,9 +85,10 @@ export async function updateUserProfileDetails(params: {
   }
 
   if (auth?.currentUser && auth.currentUser.uid === params.uid) {
+    // Firebase Auth REST API rejects JSON null for photoUrl; '' clears it and normalizes to null on User.photoURL
     await updateProfile(auth.currentUser, {
       displayName: trimmedName,
-      photoURL: params.photoURL ?? null,
+      photoURL: params.photoURL || '',
     });
   }
 

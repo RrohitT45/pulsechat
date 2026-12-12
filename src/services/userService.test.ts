@@ -128,6 +128,26 @@ describe('userService', () => {
     });
   });
 
+  it('updateUserProfileDetails passes empty string to Auth updateProfile when clearing photoURL while saving null to Firestore', async () => {
+    mockGetDoc.mockResolvedValueOnce({ exists: () => true });
+    await updateUserProfileDetails({
+      uid: 'u1',
+      displayName: 'Alice',
+      about: 'No photo',
+      photoURL: null,
+    });
+
+    expect(mockUpdateProfile).toHaveBeenCalledWith(
+      { uid: 'u1' },
+      {
+        displayName: 'Alice',
+        photoURL: '',
+      }
+    );
+    const [, payload] = mockSetDoc.mock.calls[0];
+    expect(payload.photoURL).toBeNull();
+  });
+
   it('searchUsersByName excludes current user and omits email', async () => {
     mockGetDocs.mockResolvedValueOnce({
       docs: [

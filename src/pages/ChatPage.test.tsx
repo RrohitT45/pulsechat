@@ -12,6 +12,7 @@ const mockDeleteMessage = vi.fn();
 const mockMarkMessagesAsRead = vi.fn();
 const mockUploadChatAttachment = vi.fn();
 const mockSubscribeToUserProfile = vi.fn();
+const mockUpdateUserProfileDetails = vi.fn();
 const mockSearchUsersByName = vi.fn();
 const mockSubscribeToPresence = vi.fn();
 const mockSubscribeToTyping = vi.fn();
@@ -45,8 +46,11 @@ vi.mock('../services/storageService', () => ({
 }));
 
 vi.mock('../services/userService', () => ({
+  MAX_ABOUT_LENGTH: 140,
   subscribeToUserProfile: (...args: unknown[]) =>
     mockSubscribeToUserProfile(...args),
+  updateUserProfileDetails: (...args: unknown[]) =>
+    mockUpdateUserProfileDetails(...args),
   searchUsersByName: (...args: unknown[]) => mockSearchUsersByName(...args),
 }));
 
@@ -92,6 +96,7 @@ describe('ChatPage', () => {
     mockSendMessage.mockResolvedValue(undefined);
     mockEditMessage.mockResolvedValue(undefined);
     mockDeleteMessage.mockResolvedValue(undefined);
+    mockUpdateUserProfileDetails.mockResolvedValue(undefined);
     mockMarkMessagesAsRead.mockResolvedValue(undefined);
     mockSetTypingStatus.mockResolvedValue(undefined);
     URL.createObjectURL = vi.fn(() => 'blob:attachment');
@@ -113,9 +118,12 @@ describe('ChatPage', () => {
       (uid: string, cb: (p: UserProfile | null) => void) => {
         cb({
           uid,
-          displayName: uid === 'u2' ? 'Bob' : 'New Peer',
-          displayNameLower: uid === 'u2' ? 'bob' : 'new peer',
+          displayName:
+            uid === 'u1' ? 'Alice' : uid === 'u2' ? 'Bob' : 'New Peer',
+          displayNameLower:
+            uid === 'u1' ? 'alice' : uid === 'u2' ? 'bob' : 'new peer',
           photoURL: null,
+          about: uid === 'u2' ? 'Available for chat' : 'My bio',
         });
         return () => {};
       }
@@ -459,5 +467,118 @@ describe('ChatPage', () => {
         attachment: uploaded,
       });
     });
+  });
+
+  it('retains pending attachment and caption when uploadChatAttachment fails', async () => {
+    mockUploadChatAttachment.mockRejectedValueOnce(new Error('Upload failed'));
+
+    render(
+      <ThemeProvider>
+        <ChatPage />
+      </ThemeProvider>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /bob/i }));
+
+    const input = screen.getByPlaceholderText(/type a message/i);
+    fireEvent.change(input, { target: { value: 'Caption text' } });
+
+    const fileInput = screen.getByLabelText(/attach image or file/i);
+    const docFile = new File(['abc'], 'report.pdf', { type: 'application/pdf' });
+    fireEvent.change(fileInput, { target: { files: [docFile] } });
+
+    fireEvent.click(screen.getByRole('button', { name: /send message/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/upload failed/i);
+    expect(input).toHaveValue('Caption text');
+    expect(screen.getByText('report.pdf')).toBeInTheDocument();
+  });
+
+  it('passes isLastMessage: true when editing and deleting the latest message', async () => {
+    mockSubscribeToMessages.mockImplementation(
+      (_chatId: string, cb: (msgs: ChatMessage[]) => void) => {
+        cb([
+          {
+            id: 'm-latest',
+            senderId: 'u1',
+            text: 'Latest msg',
+            createdAt: now,
+            readAt: null,
+          },
+        ]);
+        return () => {};
+      }
+    );
+
+    render(
+      <ThemeProvider>
+        <ChatPage />
+      </ThemeProvider>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /bob/i }));
+
+    fireEvent.click(screen.getByRole('button', { name: /edit message/i }));
+    fireEvent.change(screen.getByLabelText(/edit message text/i), {
+      target: { value: 'Latest edited' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /save edit/i }));
+
+    await waitFor(() => {
+      expect(mockEditMessage).toHaveBeenCalledWith({
+        chatId: 'u1_u2',
+        messageId: 'm-latest',
+        newText: 'Latest edited',
+        isLastMessage: true,
+      });
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /delete message/i }));
+    fireEvent.click(screen.getByRole('button', { name: /confirm delete/i }));
+
+    await waitFor(() => {
+      expect(mockDeleteMessage).toHaveBeenCalledWith({
+        chatId: 'u1_u2',
+        messageId: 'm-latest',
+        storagePath: null,
+        isLastMessage: true,
+      });
+    });
+  });
+
+  it('wires ProfileModal from UserProfileBar and ContactInfoModal from ChatHeader', async () => {
+    render(
+      <ThemeProvider>
+        <ChatPage />
+      </ThemeProvider>
+    );
+
+    // Edit own profile via UserProfileBar
+    fireEvent.click(screen.getByRole('button', { name: /edit profile/i }));
+    fireEvent.change(screen.getByLabelText(/display name/i), {
+      target: { value: 'Alice Updated' },
+    });
+    fireEvent.change(screen.getByLabelText(/about/i), {
+      target: { value: 'New status' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /save profile/i }));
+
+    await waitFor(() => {
+      expect(mockUpdateUserProfileDetails).toHaveBeenCalledWith({
+        uid: 'u1',
+        displayName: 'Alice Updated',
+        about: 'New status',
+        photoURL: null,
+      });
+    });
+    expect(screen.getByText('Alice Updated')).toBeInTheDocument();
+    expect(screen.getByText('New status')).toBeInTheDocument();
+
+    // Open peer chat and inspect Contact Info modal
+    fireEvent.click(screen.getByRole('button', { name: /bob/i }));
+    fireEvent.click(screen.getByRole('button', { name: /view contact info/i }));
+
+    expect(screen.getByRole('dialog', { name: /contact info/i })).toBeInTheDocument();
+    expect(screen.getByText('Available for chat')).toBeInTheDocument();
   });
 });

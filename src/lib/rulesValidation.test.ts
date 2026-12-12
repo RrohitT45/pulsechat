@@ -21,7 +21,7 @@ describe('Firebase security rules', () => {
     );
   });
 
-  it('firestore.rules enforces email privacy, about validation, null-safe chat get, edit/soft-delete, and attachments', () => {
+  it('firestore.rules enforces email privacy, about validation, sorted participant chat IDs, unconditional attachment validation, and edit/soft-delete', () => {
     const rules = readFileSync(resolve(rootDir, 'firestore.rules'), 'utf-8');
 
     expect(rules).toContain('match /users/{userId}');
@@ -31,21 +31,36 @@ describe('Firebase security rules', () => {
     expect(rules).toContain('allow list:');
     expect(rules).toContain('allow get:');
     expect(rules).toContain('resource == null');
+    expect(rules).toContain(
+      'request.resource.data.participants[0] < request.resource.data.participants[1]'
+    );
+    expect(rules).toContain(
+      "chatId == request.resource.data.participants[0] + '_' + request.resource.data.participants[1]"
+    );
     expect(rules).toContain('match /messages/{messageId}');
     expect(rules).toContain(
       'exists(/databases/$(database)/documents/chats/$(chatId))'
     );
     expect(rules).toContain('request.resource.data.senderId == request.auth.uid');
-    expect(rules).toContain("!('deletedAt' in resource.data) || resource.data.deletedAt == null");
+    expect(rules).toContain(
+      "!('deletedAt' in resource.data) || resource.data.deletedAt == null"
+    );
     expect(rules).toContain("affectedKeys().hasOnly(['text', 'editedAt'])");
-    expect(rules).toContain("affectedKeys().hasOnly(['text', 'attachment', 'deletedAt'])");
+    expect(rules).toContain(
+      "affectedKeys().hasOnly(['text', 'attachment', 'deletedAt'])"
+    );
+    // Unconditional attachment validation (not bypassed when caption text is non-empty)
+    expect(rules).toContain('function validOptionalAttachment()');
+    expect(rules).toContain('&& validOptionalAttachment()');
     expect(rules).toContain('request.resource.data.attachment.size <= 10485760');
   });
 
-  it('storage.rules protects /avatars and participant-scoped /chats attachments', () => {
+  it('storage.rules protects /avatars and /chats using create, update (not write) alongside delete', () => {
     const storageRules = readFileSync(resolve(rootDir, 'storage.rules'), 'utf-8');
 
     expect(storageRules).toContain('match /avatars/{userId}/{allPaths=**}');
+    expect(storageRules).toContain('allow create, update:');
+    expect(storageRules).not.toContain('allow write:');
     expect(storageRules).toContain('request.auth.uid == userId');
     expect(storageRules).toContain('5 * 1024 * 1024');
     expect(storageRules).toContain("contentType.matches('image/.*')");
