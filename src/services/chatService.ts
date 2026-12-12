@@ -1,5 +1,7 @@
 import {
   addDoc,
+  arrayRemove,
+  arrayUnion,
   collection,
   doc,
   increment,
@@ -8,6 +10,7 @@ import {
   query,
   runTransaction,
   serverTimestamp,
+  setDoc,
   updateDoc,
   where,
   writeBatch,
@@ -37,6 +40,12 @@ function mapAttachment(raw: unknown): MessageAttachment | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const obj = raw as Record<string, unknown>;
   if (typeof obj.url !== 'string' || typeof obj.name !== 'string') return null;
+  const kind =
+    obj.kind === 'image'
+      ? 'image'
+      : obj.kind === 'audio'
+        ? 'audio'
+        : 'file';
   return {
     url: obj.url,
     name: obj.name,
@@ -45,7 +54,9 @@ function mapAttachment(raw: unknown): MessageAttachment | null {
       typeof obj.mimeType === 'string'
         ? obj.mimeType
         : 'application/octet-stream',
-    kind: obj.kind === 'image' ? 'image' : 'file',
+    kind,
+    durationSec:
+      typeof obj.durationSec === 'number' ? obj.durationSec : undefined,
     storagePath: typeof obj.storagePath === 'string' ? obj.storagePath : '',
   };
 }
@@ -71,10 +82,20 @@ export function subscribeToUserChats(
         const data = docSnap.data() as Record<string, unknown>;
         const rawParticipants = Array.isArray(data.participants)
           ? data.participants.map(String)
-          : ['', ''];
+          : [];
         return {
           id: docSnap.id,
-          participants: [rawParticipants[0] ?? '', rawParticipants[1] ?? ''],
+          type: data.type === 'group' ? 'group' : 'direct',
+          participants: rawParticipants,
+          groupName:
+            typeof data.groupName === 'string' ? data.groupName : undefined,
+          groupPhotoURL:
+            typeof data.groupPhotoURL === 'string' ? data.groupPhotoURL : null,
+          createdBy:
+            typeof data.createdBy === 'string' ? data.createdBy : undefined,
+          admins: Array.isArray(data.admins)
+            ? data.admins.map(String)
+            : undefined,
           lastMessage: String(data.lastMessage ?? ''),
           lastMessageAt: toMillis(data.lastMessageAt),
           lastMessageSenderId: String(data.lastMessageSenderId ?? ''),
@@ -131,9 +152,77 @@ export function subscribeToMessages(
   );
 }
 
+export async function createGroupChat(params: {
+  creatorUid: string;
+  memberUids: string[];
+  groupName: string;
+}): Promise<string> {
+  if (!db) throw new Error('Firebase is not configured.');
+  const trimmedName = params.groupName.trim();
+  if (!trimmedName || trimmedName.length > 60) {
+    throw new Error('Group name must be 1 to 60 characters.');
+  }
+
+  const participants = Array.from(
+    new Set([params.creatorUid, ...params.memberUids.filter(Boolean)])
+  );
+  if (participants.length < 2) {
+    throw new Error('Select at least 1 friend to create a group.');
+  }
+
+  const unreadCounts: Record<string, number> = {};
+  for (const uid of participants) {
+    unreadCounts[uid] = 0;
+  }
+
+  const chatRef = doc(collection(db, 'chats'));
+  const groupChatId = `group_${chatRef.id}`;
+  await setDoc(doc(db, 'chats', groupChatId), {
+    type: 'group',
+    participants,
+    groupName: trimmedName,
+    groupPhotoURL: null,
+    createdBy: params.creatorUid,
+    admins: [params.creatorUid],
+    lastMessage: 'Group created',
+    lastMessageAt: serverTimestamp(),
+    lastMessageSenderId: params.creatorUid,
+    unreadCounts,
+  });
+
+  return groupChatId;
+}
+
+export async function addGroupMembers(params: {
+  chatId: string;
+  memberUids: string[];
+}): Promise<void> {
+  if (!db || params.memberUids.length === 0) return;
+  const chatRef = doc(db, 'chats', params.chatId);
+  const updates: Record<string, unknown> = {
+    participants: arrayUnion(...params.memberUids),
+  };
+  for (const uid of params.memberUids) {
+    updates[`unreadCounts.${uid}`] = 0;
+  }
+  await updateDoc(chatRef, updates);
+}
+
+export async function leaveGroupChat(params: {
+  chatId: string;
+  uid: string;
+}): Promise<void> {
+  if (!db) return;
+  const chatRef = doc(db, 'chats', params.chatId);
+  await updateDoc(chatRef, {
+    participants: arrayRemove(params.uid),
+  });
+}
+
 export async function sendMessage(params: {
   senderId: string;
-  recipientId: string;
+  recipientId?: string;
+  chatId?: string;
   text: string;
   attachment?: MessageAttachment | null;
 }): Promise<void> {
@@ -151,13 +240,14 @@ export async function sendMessage(params: {
     ? trimmed
     : attachment!.kind === 'image'
       ? '📷 Photo'
-      : `📎 ${attachment!.name}`;
+      : attachment!.kind === 'audio'
+        ? '🎤 Voice message'
+        : `📎 ${attachment!.name}`;
 
-  const chatId = getChatId(params.senderId, params.recipientId);
-  const participants = getSortedParticipants(
-    params.senderId,
-    params.recipientId
-  );
+  const isGroupTarget = Boolean(params.chatId && !params.recipientId);
+  const chatId = isGroupTarget
+    ? params.chatId!
+    : getChatId(params.senderId, params.recipientId!);
   const chatRef = doc(db, 'chats', chatId);
 
   // Transaction prevents simultaneous first-message writes from overwriting unreadCounts,
@@ -165,7 +255,15 @@ export async function sendMessage(params: {
   await runTransaction(db, async (tx) => {
     const chatSnap = await tx.get(chatRef);
     if (!chatSnap.exists()) {
+      if (isGroupTarget || !params.recipientId) {
+        throw new Error('Group chat does not exist.');
+      }
+      const participants = getSortedParticipants(
+        params.senderId,
+        params.recipientId
+      );
       tx.set(chatRef, {
+        type: 'direct',
         participants,
         lastMessage: previewText,
         lastMessageAt: serverTimestamp(),
@@ -176,12 +274,26 @@ export async function sendMessage(params: {
         },
       });
     } else {
-      tx.update(chatRef, {
+      const data =
+        typeof chatSnap.data === 'function'
+          ? (chatSnap.data() as Record<string, unknown>)
+          : {};
+      const participants = Array.isArray(data.participants)
+        ? data.participants.map(String)
+        : params.recipientId
+          ? [params.senderId, params.recipientId]
+          : [];
+      const updates: Record<string, unknown> = {
         lastMessage: previewText,
         lastMessageAt: serverTimestamp(),
         lastMessageSenderId: params.senderId,
-        [`unreadCounts.${params.recipientId}`]: increment(1),
-      });
+      };
+      for (const uid of participants) {
+        if (uid && uid !== params.senderId) {
+          updates[`unreadCounts.${uid}`] = increment(1);
+        }
+      }
+      tx.update(chatRef, updates);
     }
   });
 

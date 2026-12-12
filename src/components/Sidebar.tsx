@@ -11,6 +11,7 @@ interface SidebarProps {
   chats: ChatThread[];
   activeChatId: string | null;
   onEditProfile?: () => void;
+  onCreateGroup?: () => void;
   onSelectUser: (user: UserProfile) => void;
   onSelectChat: (chat: ChatThread, peer: UserProfile | null) => void;
   onLogout: () => void;
@@ -24,6 +25,7 @@ export function Sidebar({
   chats,
   activeChatId,
   onEditProfile,
+  onCreateGroup,
   onSelectUser,
   onSelectChat,
   onLogout,
@@ -36,6 +38,7 @@ export function Sidebar({
         myPhotoURL={myPhotoURL}
         myAbout={myAbout}
         onEditProfile={onEditProfile}
+        onCreateGroup={onCreateGroup}
         onLogout={onLogout}
       />
       <UserSearch myUid={myUid} onSelectUser={onSelectUser} />

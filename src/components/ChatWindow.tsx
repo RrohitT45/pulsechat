@@ -11,7 +11,10 @@ import {
   subscribeToPresence,
   subscribeToTyping,
 } from '../services/presenceService';
-import { subscribeToUserProfile } from '../services/userService';
+import {
+  getUsersByIds,
+  subscribeToUserProfile,
+} from '../services/userService';
 import type {
   ChatMessage,
   ChatThread,
@@ -20,6 +23,7 @@ import type {
 } from '../types/chat';
 import { ChatHeader } from './ChatHeader';
 import { ContactInfoModal } from './ContactInfoModal';
+import { GroupInfoModal } from './GroupInfoModal';
 import { MessageInput } from './MessageInput';
 import { MessageList } from './MessageList';
 
@@ -51,13 +55,33 @@ export function ChatWindow({
   });
   const [isPeerTyping, setIsPeerTyping] = useState(false);
   const [contactInfoOpen, setContactInfoOpen] = useState(false);
+  const [groupMembers, setGroupMembers] = useState<UserProfile[]>([]);
   const [readResyncTick, setReadResyncTick] = useState(0);
   const markingReadRef = useRef(false);
   const pendingReadResyncRef = useRef(false);
 
+  const isGroup = activeChat?.type === 'group';
+  const participantsKey = activeChat?.participants.join(',') ?? '';
+
   useEffect(() => {
     setPeerProfile(initialPeer);
   }, [initialPeer, peerUid]);
+
+  useEffect(() => {
+    if (!isGroup || !activeChat?.participants.length) {
+      setGroupMembers([]);
+      return;
+    }
+    let cancelled = false;
+    void getUsersByIds(activeChat.participants)
+      .then((members) => {
+        if (!cancelled) setGroupMembers(members);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isGroup, participantsKey, activeChat]);
 
   useEffect(() => {
     if (!peerUid) return;
@@ -138,7 +162,7 @@ export function ChatWindow({
     };
   }, [chatId, chatExists, loadedChatId, myUid, messages, activeChat, readResyncTick]);
 
-  if (!chatId || !peerUid) {
+  if (!chatId || (!isGroup && !peerUid)) {
     return (
       <section className="flex h-full flex-1 flex-col items-center justify-center bg-slate-50 px-6 text-center dark:bg-slate-950">
         <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400">
@@ -154,16 +178,23 @@ export function ChatWindow({
     );
   }
 
-  const peerName = peerProfile?.displayName ?? 'User';
+  const peerName = isGroup
+    ? activeChat?.groupName || 'Group Chat'
+    : peerProfile?.displayName ?? 'User';
+  const senderNames = isGroup
+    ? Object.fromEntries(groupMembers.map((m) => [m.uid, m.displayName]))
+    : undefined;
 
   return (
     <section className="flex h-full flex-1 flex-col bg-slate-100 dark:bg-slate-950">
       <ChatHeader
-        peerUid={peerUid}
+        peerUid={peerUid ?? chatId}
         peerName={peerName}
-        peerPhotoURL={peerProfile?.photoURL ?? null}
+        peerPhotoURL={isGroup ? null : peerProfile?.photoURL ?? null}
         presence={presence}
         isPeerTyping={isPeerTyping}
+        isGroup={isGroup}
+        memberCount={activeChat?.participants.length ?? 0}
         onOpenContactInfo={() => setContactInfoOpen(true)}
         onBack={onBack}
       />
@@ -171,6 +202,7 @@ export function ChatWindow({
       <MessageList
         messages={messages}
         myUid={myUid}
+        senderNames={senderNames}
         onEditMessage={(messageId, newText, isLastMessage) =>
           editMessage({
             chatId,
@@ -195,22 +227,33 @@ export function ChatWindow({
         onSend={async (text, attachment) => {
           await sendMessage({
             senderId: myUid,
-            recipientId: peerUid,
+            ...(isGroup ? { chatId } : { recipientId: peerUid! }),
             text,
             attachment,
           });
         }}
       />
 
-      <ContactInfoModal
-        isOpen={contactInfoOpen}
-        peerUid={peerUid}
-        peerName={peerName}
-        peerPhotoURL={peerProfile?.photoURL ?? null}
-        peerAbout={peerProfile?.about}
-        presence={presence}
-        onClose={() => setContactInfoOpen(false)}
-      />
+      {isGroup ? (
+        <GroupInfoModal
+          isOpen={contactInfoOpen}
+          chat={activeChat}
+          myUid={myUid}
+          members={groupMembers}
+          onClose={() => setContactInfoOpen(false)}
+          onLeft={onBack}
+        />
+      ) : (
+        <ContactInfoModal
+          isOpen={contactInfoOpen}
+          peerUid={peerUid!}
+          peerName={peerName}
+          peerPhotoURL={peerProfile?.photoURL ?? null}
+          peerAbout={peerProfile?.about}
+          presence={presence}
+          onClose={() => setContactInfoOpen(false)}
+        />
+      )}
     </section>
   );
 }

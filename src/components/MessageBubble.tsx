@@ -17,6 +17,7 @@ interface MessageBubbleProps {
   message: ChatMessage;
   isMine: boolean;
   isLastMessage?: boolean;
+  senderName?: string;
   onEdit?: (
     messageId: string,
     newText: string,
@@ -33,6 +34,7 @@ export function MessageBubble({
   message,
   isMine,
   isLastMessage = false,
+  senderName,
   onEdit,
   onDelete,
 }: MessageBubbleProps) {
@@ -198,6 +200,11 @@ export function MessageBubble({
               : 'rounded-bl-sm bg-white text-slate-900 ring-1 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-100 dark:ring-slate-700/70'
           }`}
         >
+          {!isMine && senderName && (
+            <p className="mb-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+              {senderName}
+            </p>
+          )}
           {attachment && attachment.kind === 'image' && (
             <button
               type="button"
@@ -211,6 +218,24 @@ export function MessageBubble({
                 className="max-h-64 w-full rounded-xl object-cover transition hover:opacity-95"
               />
             </button>
+          )}
+
+          {attachment && attachment.kind === 'audio' && (
+            <div className="mb-1 flex flex-col gap-1">
+              <audio
+                controls
+                preload="metadata"
+                src={attachment.url}
+                aria-label="Voice message"
+                className="h-9 max-w-[230px] sm:max-w-[260px]"
+              />
+              {attachment.durationSec != null && (
+                <span className="text-[10px] opacity-80">
+                  {Math.floor(attachment.durationSec / 60)}:
+                  {String(attachment.durationSec % 60).padStart(2, '0')}
+                </span>
+              )}
+            </div>
           )}
 
           {attachment && attachment.kind === 'file' && (

@@ -1,4 +1,4 @@
-import { LogOut } from 'lucide-react';
+import { LogOut, Users } from 'lucide-react';
 import { Avatar } from './Avatar';
 import { ThemeToggle } from './ThemeToggle';
 
@@ -8,6 +8,7 @@ interface UserProfileBarProps {
   myPhotoURL: string | null;
   myAbout?: string;
   onEditProfile?: () => void;
+  onCreateGroup?: () => void;
   onLogout: () => void;
 }
 
@@ -17,6 +18,7 @@ export function UserProfileBar({
   myPhotoURL,
   myAbout,
   onEditProfile,
+  onCreateGroup,
   onLogout,
 }: UserProfileBarProps) {
   return (
@@ -48,6 +50,17 @@ export function UserProfileBar({
       </button>
 
       <div className="flex items-center gap-1">
+        {onCreateGroup && (
+          <button
+            type="button"
+            onClick={onCreateGroup}
+            aria-label="New group"
+            title="New group"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-slate-800"
+          >
+            <Users className="h-5 w-5" />
+          </button>
+        )}
         <ThemeToggle />
         <button
           type="button"

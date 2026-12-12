@@ -92,6 +92,7 @@ describe('chatService', () => {
     expect(mockTxSet).toHaveBeenCalledWith(
       { path: 'chats/u1_u2' },
       {
+        type: 'direct',
         participants: ['u1', 'u2'],
         lastMessage: 'Hello!',
         lastMessageAt: 'SERVER_TS',

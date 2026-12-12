@@ -142,6 +142,18 @@ export async function searchUsersByName(
     .filter((profile) => profile.uid !== excludeUid);
 }
 
+export async function getUsersByIds(uids: string[]): Promise<UserProfile[]> {
+  if (!db || uids.length === 0) return [];
+  const database = db;
+  const uniqueUids = Array.from(new Set(uids.filter(Boolean)));
+  const snaps = await Promise.all(
+    uniqueUids.map((uid) => getDoc(doc(database, 'users', uid)))
+  );
+  return snaps
+    .filter((snap) => snap.exists())
+    .map((snap) => mapDocToProfile(snap.data() as Record<string, unknown>));
+}
+
 export function subscribeToUserProfile(
   uid: string,
   onChange: (profile: UserProfile | null) => void,

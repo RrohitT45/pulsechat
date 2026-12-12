@@ -38,6 +38,8 @@ describe('Firebase security rules', () => {
     expect(rules).toContain(
       "chatId == request.resource.data.participants[0] + '_' + request.resource.data.participants[1]"
     );
+    expect(rules).toContain("request.resource.data.type == 'group'");
+    expect(rules).toContain("in ['image', 'file', 'audio']");
     expect(rules).toContain('match /messages/{messageId}');
     expect(rules).toContain(
       'exists(/databases/$(database)/documents/chats/$(chatId))'

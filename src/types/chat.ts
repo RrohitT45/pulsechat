@@ -9,7 +9,12 @@ export interface UserProfile {
 
 export interface ChatThread {
   id: string;
-  participants: [string, string];
+  type?: 'direct' | 'group';
+  participants: string[];
+  groupName?: string;
+  groupPhotoURL?: string | null;
+  createdBy?: string;
+  admins?: string[];
   lastMessage: string;
   lastMessageAt: number | null;
   lastMessageSenderId: string;
@@ -21,7 +26,8 @@ export interface MessageAttachment {
   name: string;
   size: number;
   mimeType: string;
-  kind: 'image' | 'file';
+  kind: 'image' | 'file' | 'audio';
+  durationSec?: number;
   storagePath: string;
 }
 

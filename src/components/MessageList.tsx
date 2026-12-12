@@ -6,6 +6,7 @@ import { MessageBubble } from './MessageBubble';
 interface MessageListProps {
   messages: ChatMessage[];
   myUid: string;
+  senderNames?: Record<string, string>;
   onEditMessage?: (
     messageId: string,
     newText: string,
@@ -21,6 +22,7 @@ interface MessageListProps {
 export function MessageList({
   messages,
   myUid,
+  senderNames,
   onEditMessage,
   onDeleteMessage,
 }: MessageListProps) {
@@ -66,6 +68,7 @@ export function MessageList({
               message={msg}
               isMine={msg.senderId === myUid}
               isLastMessage={idx === messages.length - 1}
+              senderName={senderNames?.[msg.senderId]}
               onEdit={onEditMessage}
               onDelete={onDeleteMessage}
             />

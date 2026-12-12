@@ -1,4 +1,4 @@
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Users } from 'lucide-react';
 import { formatLastSeen } from '../lib/chatUtils';
 import type { PresenceStatus } from '../types/chat';
 import { Avatar } from './Avatar';
@@ -9,6 +9,8 @@ interface ChatHeaderProps {
   peerPhotoURL: string | null;
   presence: PresenceStatus;
   isPeerTyping: boolean;
+  isGroup?: boolean;
+  memberCount?: number;
   onOpenContactInfo?: () => void;
   onBack: () => void;
 }
@@ -19,15 +21,19 @@ export function ChatHeader({
   peerPhotoURL,
   presence,
   isPeerTyping,
+  isGroup = false,
+  memberCount = 0,
   onOpenContactInfo,
   onBack,
 }: ChatHeaderProps) {
-  const isOnline = presence.state === 'online';
-  const statusText = isPeerTyping
-    ? 'typing...'
-    : isOnline
-      ? 'Online'
-      : formatLastSeen(presence.lastChanged);
+  const isOnline = !isGroup && presence.state === 'online';
+  const statusText = isGroup
+    ? `${memberCount} members`
+    : isPeerTyping
+      ? 'typing...'
+      : isOnline
+        ? 'Online'
+        : formatLastSeen(presence.lastChanged);
 
   return (
     <header className="flex items-center gap-3 border-b border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
@@ -43,16 +49,22 @@ export function ChatHeader({
       <button
         type="button"
         onClick={onOpenContactInfo}
-        aria-label="View contact info"
+        aria-label={isGroup ? 'View group info' : 'View contact info'}
         className="flex min-w-0 flex-1 items-center gap-3 rounded-xl px-1 py-0.5 text-left transition hover:bg-slate-100/70 dark:hover:bg-slate-800/60"
       >
-        <Avatar
-          uid={peerUid}
-          name={peerName}
-          photoURL={peerPhotoURL}
-          isOnline={isOnline}
-          size="sm"
-        />
+        {isGroup ? (
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+            <Users className="h-4 w-4" />
+          </div>
+        ) : (
+          <Avatar
+            uid={peerUid}
+            name={peerName}
+            photoURL={peerPhotoURL}
+            isOnline={isOnline}
+            size="sm"
+          />
+        )}
 
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-sm font-semibold text-slate-900 dark:text-white">

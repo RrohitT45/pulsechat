@@ -136,6 +136,34 @@ export async function uploadChatAttachment(
   };
 }
 
+export async function uploadVoiceNote(
+  blob: Blob,
+  durationSec: number
+): Promise<MessageAttachment> {
+  if (blob.size > ATTACHMENT_MAX_BYTES) {
+    throw new Error(
+      `Voice message is too large (max ${formatFileSize(ATTACHMENT_MAX_BYTES)}).`
+    );
+  }
+
+  const dataUrl = await fileToDataUrl(blob as File);
+  if (dataUrl.length > ATTACHMENT_MAX_DATA_URL_LENGTH) {
+    throw new Error(
+      'Voice message is too large for Firestore (try a shorter recording).'
+    );
+  }
+
+  return {
+    url: dataUrl,
+    name: 'Voice message',
+    size: blob.size,
+    mimeType: blob.type || 'audio/webm',
+    kind: 'audio',
+    durationSec: Math.max(1, Math.round(durationSec)),
+    storagePath: '',
+  };
+}
+
 export async function deleteStorageObject(_storagePath: string): Promise<void> {
   // No external Storage bucket used on Spark free plan
 }

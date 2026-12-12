@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Users } from 'lucide-react';
 import { formatChatTimestamp, getOtherParticipant } from '../lib/chatUtils';
 import { subscribeToPresence } from '../services/presenceService';
 import { subscribeToUserProfile } from '../services/userService';
@@ -13,7 +14,8 @@ interface ChatListItemProps {
 }
 
 function ChatListItem({ chat, myUid, isActive, onSelect }: ChatListItemProps) {
-  const peerUid = getOtherParticipant(chat.participants, myUid);
+  const isGroup = chat.type === 'group';
+  const peerUid = isGroup ? null : getOtherParticipant(chat.participants, myUid);
   const [peer, setPeer] = useState<UserProfile | null>(null);
   const [presence, setPresence] = useState<PresenceStatus>({
     state: 'offline',
@@ -30,7 +32,9 @@ function ChatListItem({ chat, myUid, isActive, onSelect }: ChatListItemProps) {
     return subscribeToPresence(peerUid, setPresence);
   }, [peerUid]);
 
-  const peerName = peer?.displayName ?? 'User';
+  const title = isGroup
+    ? chat.groupName || 'Group Chat'
+    : peer?.displayName ?? 'User';
   const unreadCount = chat.unreadCounts[myUid] ?? 0;
   const previewPrefix = chat.lastMessageSenderId === myUid ? 'You: ' : '';
   const previewText = chat.lastMessage
@@ -40,24 +44,30 @@ function ChatListItem({ chat, myUid, isActive, onSelect }: ChatListItemProps) {
   return (
     <button
       type="button"
-      onClick={() => onSelect(chat, peer)}
+      onClick={() => onSelect(chat, isGroup ? null : peer)}
       className={`flex w-full items-center gap-3 px-4 py-3 text-left transition ${
         isActive
           ? 'bg-emerald-50/90 dark:bg-emerald-950/40'
           : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
       }`}
     >
-      <Avatar
-        uid={peerUid ?? chat.id}
-        name={peerName}
-        photoURL={peer?.photoURL}
-        isOnline={presence.state === 'online'}
-      />
+      {isGroup ? (
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+          <Users className="h-5 w-5" />
+        </div>
+      ) : (
+        <Avatar
+          uid={peerUid ?? chat.id}
+          name={title}
+          photoURL={peer?.photoURL}
+          isOnline={presence.state === 'online'}
+        />
+      )}
 
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-2">
           <span className="truncate text-sm font-semibold text-slate-900 dark:text-white">
-            {peerName}
+            {title}
           </span>
           <span
             className={`shrink-0 text-xs ${

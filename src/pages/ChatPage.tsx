@@ -5,6 +5,7 @@ import { subscribeToUserChats } from '../services/chatService';
 import { subscribeToUserProfile } from '../services/userService';
 import type { ChatThread, UserProfile } from '../types/chat';
 import { ChatWindow } from '../components/ChatWindow';
+import { CreateGroupModal } from '../components/CreateGroupModal';
 import { ProfileModal } from '../components/ProfileModal';
 import { Sidebar } from '../components/Sidebar';
 
@@ -13,6 +14,10 @@ export function ChatPage() {
   const [chats, setChats] = useState<ChatThread[]>([]);
   const [myProfile, setMyProfile] = useState<UserProfile | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [createGroupOpen, setCreateGroupOpen] = useState(false);
+  const [activeGroupChatId, setActiveGroupChatId] = useState<string | null>(
+    null
+  );
   const [activePeerUid, setActivePeerUid] = useState<string | null>(null);
   const [activePeerProfile, setActivePeerProfile] =
     useState<UserProfile | null>(null);
@@ -35,17 +40,26 @@ export function ChatPage() {
   }, [myUid]);
 
   const activeChatId =
-    myUid && activePeerUid ? getChatId(myUid, activePeerUid) : null;
+    activeGroupChatId ??
+    (myUid && activePeerUid ? getChatId(myUid, activePeerUid) : null);
   const activeChat = chats.find((c) => c.id === activeChatId) ?? null;
 
   const handleSelectUser = (selectedUser: UserProfile) => {
+    setActiveGroupChatId(null);
     setActivePeerUid(selectedUser.uid);
     setActivePeerProfile(selectedUser);
   };
 
   const handleSelectChat = (chat: ChatThread, peer: UserProfile | null) => {
+    if (chat.type === 'group') {
+      setActiveGroupChatId(chat.id);
+      setActivePeerUid(null);
+      setActivePeerProfile(null);
+      return;
+    }
     const otherUid = getOtherParticipant(chat.participants, myUid);
     if (!otherUid) return;
+    setActiveGroupChatId(null);
     setActivePeerUid(otherUid);
     setActivePeerProfile(peer);
   };
@@ -67,6 +81,7 @@ export function ChatPage() {
           chats={chats}
           activeChatId={activeChatId}
           onEditProfile={() => setProfileOpen(true)}
+          onCreateGroup={() => setCreateGroupOpen(true)}
           onSelectUser={handleSelectUser}
           onSelectChat={handleSelectChat}
           onLogout={() => void logout()}
@@ -86,11 +101,25 @@ export function ChatPage() {
           initialPeer={activePeerProfile}
           activeChat={activeChat}
           onBack={() => {
+            setActiveGroupChatId(null);
             setActivePeerUid(null);
             setActivePeerProfile(null);
           }}
         />
       </div>
+
+      {myUid && (
+        <CreateGroupModal
+          isOpen={createGroupOpen}
+          myUid={myUid}
+          onClose={() => setCreateGroupOpen(false)}
+          onCreated={(groupChatId) => {
+            setActiveGroupChatId(groupChatId);
+            setActivePeerUid(null);
+            setActivePeerProfile(null);
+          }}
+        />
+      )}
 
       {myUid && (
         <ProfileModal
