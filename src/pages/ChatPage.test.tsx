@@ -207,6 +207,65 @@ describe('ChatPage', () => {
     expect(input).toHaveValue('Unsent text');
   });
 
+  it('re-syncs read receipts if a new unread message arrives while a previous markMessagesAsRead batch is in flight', async () => {
+    let resolveFirstBatch!: () => void;
+    mockMarkMessagesAsRead.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveFirstBatch = resolve;
+        })
+    );
+
+    let emitMessages!: (msgs: ChatMessage[]) => void;
+    mockSubscribeToMessages.mockImplementation(
+      (_chatId: string, cb: (msgs: ChatMessage[]) => void) => {
+        emitMessages = cb;
+        cb([
+          { id: 'm1', senderId: 'u1', text: 'Hi', createdAt: now - 1000, readAt: null },
+        ]);
+        return () => {};
+      }
+    );
+
+    render(
+      <ThemeProvider>
+        <ChatPage />
+      </ThemeProvider>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /bob/i }));
+
+    await waitFor(() => {
+      expect(mockMarkMessagesAsRead).toHaveBeenCalledTimes(1);
+    });
+
+    const newIncoming: ChatMessage[] = [
+      { id: 'm1', senderId: 'u1', text: 'Hi', createdAt: now - 1000, readAt: null },
+      { id: 'm4', senderId: 'u2', text: 'Incoming while busy', createdAt: now, readAt: null },
+    ];
+    act(() => {
+      emitMessages(newIncoming);
+    });
+
+    // Still only 1 call while first batch is in flight
+    expect(mockMarkMessagesAsRead).toHaveBeenCalledTimes(1);
+
+    // Resolve first batch -> should automatically trigger second sync for m4
+    await act(async () => {
+      resolveFirstBatch();
+    });
+
+    await waitFor(() => {
+      expect(mockMarkMessagesAsRead).toHaveBeenCalledTimes(2);
+    });
+    expect(mockMarkMessagesAsRead).toHaveBeenLastCalledWith({
+      chatId: 'u1_u2',
+      myUid: 'u1',
+      messages: newIncoming,
+      unreadCount: 1,
+    });
+  });
+
   it('supports emoji picker insertion and sending messages', async () => {
     render(
       <ThemeProvider>

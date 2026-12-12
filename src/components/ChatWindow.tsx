@@ -47,7 +47,9 @@ export function ChatWindow({
     lastChanged: null,
   });
   const [isPeerTyping, setIsPeerTyping] = useState(false);
+  const [readResyncTick, setReadResyncTick] = useState(0);
   const markingReadRef = useRef(false);
+  const pendingReadResyncRef = useRef(false);
 
   useEffect(() => {
     setPeerProfile(initialPeer);
@@ -95,12 +97,16 @@ export function ChatWindow({
     const unreadCount = activeChat?.unreadCounts[myUid] ?? 0;
     const syncRead = () => {
       if (document.visibilityState !== 'visible') return;
-      if (markingReadRef.current) return;
 
       const hasUnread =
         unreadCount > 0 ||
         messages.some((m) => m.senderId !== myUid && m.readAt === null);
       if (!hasUnread) return;
+
+      if (markingReadRef.current) {
+        pendingReadResyncRef.current = true;
+        return;
+      }
 
       markingReadRef.current = true;
       void markMessagesAsRead({
@@ -112,6 +118,10 @@ export function ChatWindow({
         .catch(() => {})
         .finally(() => {
           markingReadRef.current = false;
+          if (pendingReadResyncRef.current) {
+            pendingReadResyncRef.current = false;
+            setReadResyncTick((t) => t + 1);
+          }
         });
     };
 
@@ -122,7 +132,7 @@ export function ChatWindow({
       document.removeEventListener('visibilitychange', syncRead);
       window.removeEventListener('focus', syncRead);
     };
-  }, [chatId, chatExists, loadedChatId, myUid, messages, activeChat]);
+  }, [chatId, chatExists, loadedChatId, myUid, messages, activeChat, readResyncTick]);
 
   if (!chatId || !peerUid) {
     return (
